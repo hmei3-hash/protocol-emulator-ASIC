@@ -12,6 +12,7 @@ module bus_tb;
     wire  [7:0] uo, uio_o, uio_oe;
     wire        sda, scl, miso;
     int errors = 0;
+    logic spi_on = 0;                            // 1: the SPI target drives input 0
 
     localparam real TCLK  = 20.0;                // 50 MHz
     localparam real THALF = 47.0;
@@ -67,7 +68,6 @@ module bus_tb;
     endtask
 
     // ---------------- SPI target, mode 0 ----------------
-    logic       spi_on = 0;
     wire        s_mosi = uo[0], s_sck = uo[1], s_cs = uo[2];
     logic [7:0] s_rx [$], s_tx [$];
     logic [7:0] s_in, s_out;

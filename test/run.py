@@ -88,6 +88,14 @@ def cmd_rules(a):
     rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() not in ('posedge clk', 'posedge gclk')])
     benches = {t: open(os.path.join(TEST, t + '.sv'), encoding='utf-8').read() for t in ALL}
     rule('no push_back of a 32-bit $urandom into a byte queue (crashes Icarus 12)', [t for t, s in benches.items() if 'push_back($urandom' in s])
+    def early(s):                                     # module-level signals used above their declaration
+        s = re.sub(r'`include "(.+?)"', lambda m: open(os.path.join(TEST, m[1]), encoding='utf-8').read(), s)
+        s = re.sub(r'//.*|"[^"\n]*"', '', s)
+        for m in re.finditer(r'^    (?:logic|wire|int|real|event)\b\s*(?:\[[^\]]*\]\s*)?(.+?);', s, re.M):
+            for d in re.sub(r'[\[{(][^\]})]*[\]})]', '', m[1]).split(','):
+                n = re.match(r'\s*(\w+)', d)[1]          # one-letter names also occur as task arguments
+                if len(n) > 1 and re.search(rf'(?<![\w.$\'\\]){n}\b', s[:m.start()]): yield n
+    rule('testbench signals are declared before their first use (Icarus 11, used by the gate-level job)', [f'{t}: {n}' for t, s in benches.items() for n in early(s)])
     info, do = open(os.path.join(ROOT, 'info.yaml')).read(), open(os.path.join(TEST, 'runlab.do')).read()
     listed = set(re.findall(r'^\s+- "(\S+\.sv)"', info, re.M))
     rule('info.yaml lists exactly the files in src/', sorted(listed ^ set(files)))
