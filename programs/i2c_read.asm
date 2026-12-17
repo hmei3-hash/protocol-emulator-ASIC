@@ -27,6 +27,7 @@ bitl:   set pins, 1       side 0 [4]    ; SDA belongs to the target
         jmp y--, ack      side 0
         set pins, 1       side 0 [3]    ; last byte: not acknowledged
         wait 1, 1         side 1 [3]
+        nop               side 0        ; SCL falls first, then SDA
 stop:   set pins, 0       side 0 [4]
         wait 1, 1         side 1 [4]
         set pins, 1       side 1 [4]    ; STOP

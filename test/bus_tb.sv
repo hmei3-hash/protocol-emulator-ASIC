@@ -90,6 +90,17 @@ module bus_tb;
             i_busy = 0; n_stop++;
         end
     end
+    // Two lines that change at the same clock edge arrive in any order on the chip pins.
+    // The gate-level netlist showed it once, so ask for half a clock between them.
+    real r_sda = 0, r_scl = 0;
+    always @(sda) begin
+        if (i_on && $realtime - r_scl < TCLK/2) fail("I2C: SDA changes together with SCL");
+        r_sda = $realtime;
+    end
+    always @(scl) begin
+        if (i_on && $realtime - r_sda < TCLK/2) fail("I2C: SCL changes together with SDA");
+        r_scl = $realtime;
+    end
     always @(posedge scl) if (i_on && i_busy) begin
         i_n++;
         if (i_n <= 8) i_sh = {i_sh[6:0], sda};
