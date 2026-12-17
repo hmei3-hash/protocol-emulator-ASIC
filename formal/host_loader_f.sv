@@ -29,5 +29,7 @@ module host_loader_f (input logic clk, rst, sck_i, mosi_i, cs_n_i, input logic [
     always_ff @(posedge clk) if (init && !$past(rst) && !rst) begin
         if (!$past(f_commit)) assert (run == $past(run) && !soft_rst && cfg_lut == $past(cfg_lut) && cfg_poly == $past(cfg_poly));
         if (f_commit) assert ($past(f_nbits) == 23);
+        // the program memory stores during the clock-high phase after imem_we
+        if ($past(imem_we)) assert (imem_wdata == $past(imem_wdata) && imem_waddr == $past(imem_waddr));
     end
 endmodule

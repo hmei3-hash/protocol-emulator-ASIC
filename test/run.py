@@ -20,6 +20,7 @@ TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
 CHIP = ['top_tb', 'proto_tb']                     # use the chip pins only
+LATCHES = 544                 # intended ones; any other is a coding mistake
 ALL = ['fifo_tb', 'engine_tb'] + CHIP
 
 def sh(cmd, cwd=TEST, timeout=1500):
@@ -82,8 +83,9 @@ def cmd_rules(a):
     rule("no '1 or '0 as a parameter default (Yosys 0.33 made '1 into 1)",
          [f for f, s in code.items() if re.search(r"parameter[^,;)]*=\s*'[01]\b", s)])
     rule('no return statement in RTL (Yosys 0.33 rejects it)', [f for f, s in code.items() if re.search(r'\breturn\b', s)])
-    rule('no initial block, delay or latch in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d|\balways_latch\b', s)])
-    rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() != 'posedge clk'])
+    rule('no initial block or delay in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d', s)])
+    rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv'}])
+    rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() not in ('posedge clk', 'posedge gclk')])
     info, do = open(os.path.join(ROOT, 'info.yaml')).read(), open(os.path.join(TEST, 'runlab.do')).read()
     listed = set(re.findall(r'^\s+- "(\S+\.sv)"', info, re.M))
     rule('info.yaml lists exactly the files in src/', sorted(listed ^ set(files)))
@@ -100,7 +102,7 @@ def prove(name):
     with tempfile.TemporaryDirectory(dir=TEST) as tmp:    # some Yosys builds may only write below the current folder
         smt = os.path.join(tmp, 'm.smt2')
         code, log = sh(['yosys', '-q', '-p', f'read_verilog -formal -DFORMAL -sv src/{name}.sv formal/{name}_f.sv; prep -flatten -top {name}_f; '
-                        f'async2sync; dffunmap; write_smt2 -wires {smt}'], ROOT)
+                        f'async2sync; dffunmap; write_smt2 -wires {os.path.relpath(smt, ROOT)}'], ROOT)
         if code or 'no driver' in log: return False, log
         for args in (['-t', '12'], ['-i', '-t', '10']):   # no violation from reset, then induction
             code, out = sh(['yosys-smtbmc', '-s', 'z3', '--noprogress', *args, smt], timeout=900)
@@ -129,12 +131,12 @@ def cmd_verify(a):
     return ok
 
 def cmd_netlist(a):
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=TEST) as tmp:
         net = os.path.join(tmp, 'net.v')
         files = ' '.join(os.path.relpath(f, ROOT) for f in rtl())
         code, log = sh(['yosys', '-p', f'read_verilog -sv {files}; synth -flatten -top {TOP}; check -assert; '
-                        f'select -assert-none t:$_DLATCH*; stat; write_verilog -noattr {net}'], ROOT)
-        if not report('yosys synthesis, no latches', code == 0, log): return False
+                        f'select -assert-count {LATCHES} t:$_DLATCH*; stat; write_verilog -noattr {os.path.relpath(net, ROOT)}'], ROOT)
+        if not report(f'yosys synthesis, exactly the {LATCHES} intended latches', code == 0, log): return False
         print('\n'.join(l for l in log[log.rfind('Printing statistics'):].splitlines() if re.search(r'cells|DFF', l)))
         return all(pool([(f'{tb} on the netlist', simulate, tb, [net]) for tb in CHIP]))
 

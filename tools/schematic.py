@@ -31,7 +31,7 @@ def whole_chip(src, svg):
         json.dump(PARTS, open(parts, 'w'))
         run(['yosys', '-q', '-p', f'read_verilog -sv {src}; hierarchy -top {TOP}; proc; '
              'setattr -mod -set keep_hierarchy 1 control *instructmem*; '
-             f'flatten; opt_expr; opt_clean; opt_merge; opt_clean; setattr -unset src; write_json {flat}'])
+             f'flatten; opt_expr; opt_clean; opt_merge; opt_clean; setattr -unset src; write_json {os.path.relpath(flat, ROOT)}'])
         npm = subprocess.run([shutil.which('npm'), 'root', '-g'], text=True, capture_output=True).stdout.strip()
         run(['node', os.path.join(ROOT, 'tools', 'whole_chip.js'), flat, TOP, parts, svg, os.path.dirname(npm)])
 
@@ -53,7 +53,7 @@ def main(out):
     for m in MODULES:
         js = os.path.join(out, m + '.json')
         run(['yosys', '-q', '-p', f'read_verilog -sv {src}; hierarchy -top {m}; proc; opt_expr; opt_clean; '
-             f'opt_merge; opt_clean; setattr -unset src; write_json {js}'])
+             f'opt_merge; opt_clean; setattr -unset src; write_json {os.path.relpath(js, ROOT)}'])
         d = json.load(open(js)); mod = d['modules'][m]
         named = [(n, set(v['bits'])) for n, v in mod['netnames'].items() if not v.get('hide_name') and '.' not in n]
         for c in mod['cells'].values():

@@ -24,12 +24,12 @@ module instructmem #(
 
     logic [IW-1:0] mem [DEPTH];
 
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            for (int i = 0; i < DEPTH; i++) mem[i] <= '0;
-        end else if (we) begin
-            mem[waddr] <= wdata;
-        end
+    // One clock gate per word instead of one enable mux per bit: an idle memory sees
+    // no clock. Reset opens all words; wdata is 0 (= NOP) then, see host_loader.
+    for (genvar i = 0; i < DEPTH; i++) begin : word
+        logic gclk;
+        clock_gate u_cg (.clk(clk), .en(rst | (we & (waddr == AW'(i)))), .gclk(gclk));
+        always_latch if (gclk) mem[i] = wdata;
     end
 
     assign rdata = mem[raddr];

@@ -11,6 +11,7 @@ vlib work
 vlog -sv "../src/fifo.sv"
 vlog -sv "../src/control.sv"
 vlog -sv "../src/delay_counter.sv"
+vlog -sv "../src/clock_gate.sv"
 vlog -sv "../src/instructmem.sv"
 vlog -sv "../src/protocol_alu.sv"
 vlog -sv "../src/engine.sv"
