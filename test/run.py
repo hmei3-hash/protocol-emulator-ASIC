@@ -108,6 +108,15 @@ def cmd_rules(a):
     sys.path.insert(0, ROOT); import asm
     ctl = {n: int(v, 2) for n, v in re.findall(r"OP_(\w+)\s*= 3'b(\d+)", files['control.sv'])}
     use = {'SET': 'set x, 0', 'WAIT': 'wait 0, 0', 'IN': 'in 0', 'OUT': 'out x, 1', 'FIFO': 'pull', 'CHECK': 'check 0', 'JMP': 'jmp 0'}
+    doc, bad = open(os.path.join(ROOT, 'docs', 'isa.md'), encoding='utf-8').read(), []
+    for names, op, sub in re.findall(r'^\| (`.*?) \| ([01]{3}) \| ([^|]+) \|', doc, re.M):
+        forms, subs = re.findall(r'`([^`]+)`', names), sub.split(' / ')
+        for i, form in enumerate(forms):
+            line = re.sub(r'\b[vpnal]\b', lambda m: '2' if m[0] == 'n' else '1', form)       # any legal operand
+            want = 1 if sub.strip() == 'l' else int(subs[min(i, len(subs) - 1)])
+            w = asm.encode(line, {})
+            if (w >> 13, w >> 5 & 7) != (int(op, 2), want): bad.append(form)
+    rule('docs/isa.md gives the encoding that the assembler produces', bad or ([] if doc.count('` | 1') > 15 else ['table not found']))
     rule('assembler and decoder agree on every opcode', [n for n in use if asm.encode(use[n], {}) >> 13 != ctl.get(n)] + sorted(set(ctl) - set(use)))
     return ok
 
