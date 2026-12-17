@@ -9,7 +9,7 @@ rank alternatives. It has no wires, clock tree or hold fixes, so the numbers tha
 count are those of check. clk_bits is the number of flip-flop bits that see every
 clock edge: the main part of idle power.
 """
-import json, os, re, subprocess, sys, tempfile
+import glob, json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOP = 'tt_um_hmei3_protocol_engine'
@@ -44,6 +44,10 @@ def check(path):
                       ', '.join(f'{k} {v:.4g}' for k, v in extra.items() if v is not None), ''])
     print(text)
     print('PPA_JSON ' + json.dumps({**got, **extra}))          # one line that an agent can find in the log
+    if got['violations']:                                        # say which pins, the artifacts are hard to reach
+        for f in sorted(glob.glob(os.path.join(os.path.dirname(path), '..', '*stapostpnr*', '*', 'checks.rpt'))):
+            bad = [l.rstrip() for l in open(f) if 'VIOLATED' in l]
+            if bad: print(os.path.basename(os.path.dirname(f)), *bad[:30], sep='\n  ')
     if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(text)
     return ok
 
