@@ -1,7 +1,7 @@
 name: schematic
 on:
   push:
-    paths: ['src/**', 'tools/schematic.py', '.github/workflows/schematic.yaml']
+    paths: ['src/**', 'tools/**', '.github/workflows/schematic.yaml']
   workflow_dispatch:
 
 jobs:
@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends yosys
-      - run: sudo npm install -g netlistsvg
+      - run: sudo npm install -g netlistsvg elkjs@0.12
       - run: python3 tools/schematic.py schematics
       - uses: actions/upload-artifact@v7
         with:

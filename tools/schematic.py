@@ -1,22 +1,49 @@
 #!/usr/bin/env python3
-"""Draws circuit diagrams from the RTL with Yosys and netlistsvg.
+"""Draws circuit diagrams from the RTL with Yosys, netlistsvg and ELK.
 
-  npm install -g netlistsvg
+  npm install -g netlistsvg elkjs@0.12
   python tools/schematic.py [output folder, default: schematics]
 
-Writes one SVG per module and index.html with all of them. Nothing is drawn by
+Writes whole_chip.svg (everything connected, one box per module), one SVG per
+module, and index.html with all of them. Nothing is drawn by
 hand: change src/*.sv, run it again. instructmem and control are left out, they
 are one big mux and one big lookup table.
 """
-import glob, json, os, re, shutil, subprocess, sys
+import glob, json, os, re, shutil, subprocess, sys, tempfile
 
-MODULES = ['tt_um_hmei3_protocol_engine', 'engine', 'protocol_alu', 'delay_counter', 'fifo', 'host_loader']
+TOP = 'tt_um_hmei3_protocol_engine'
+MODULES = [TOP, 'engine', 'protocol_alu', 'delay_counter', 'fifo', 'host_loader']
+# Boxes of the whole-chip diagram: instance path -> (title, colour)
+PARTS = {'u_host': ('host_loader', '#5fb3ff'), 'u_engine': ('engine', '#e6e3da'),
+         'u_engine.u_alu': ('protocol_alu', '#ff8a5c'), 'u_engine.u_dly': ('delay_counter', '#c59bff'),
+         'u_engine.u_txf': ('TX FIFO', '#7ddc8a'), 'u_engine.u_rxf': ('RX FIFO', '#f2d04b'),
+         'u_engine.u_ctrl': ('control', '#ff7fb8'), 'u_engine.u_imem': ('instructmem', '#4fd6cf')}
 GROUND, INK = '#101214', '#e6e3da'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def run(cmd):
     p = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
     if p.returncode: sys.exit(f'{cmd[0]} failed:\n{p.stdout[-2000:]}{p.stderr[-2000:]}')
+
+def whole_chip(src, svg):
+    with tempfile.TemporaryDirectory() as tmp:
+        flat, parts = os.path.join(tmp, 'flat.json'), os.path.join(tmp, 'parts.json')
+        json.dump(PARTS, open(parts, 'w'))
+        run(['yosys', '-q', '-p', f'read_verilog -sv {src}; hierarchy -top {TOP}; proc; '
+             'setattr -mod -set keep_hierarchy 1 control *instructmem*; '
+             f'flatten; opt_expr; opt_clean; opt_merge; opt_clean; setattr -unset src; write_json {flat}'])
+        npm = subprocess.run([shutil.which('npm'), 'root', '-g'], text=True, capture_output=True).stdout.strip()
+        run(['node', os.path.join(ROOT, 'tools', 'whole_chip.js'), flat, TOP, parts, svg, os.path.dirname(npm)])
+
+SCRIPT = '''<script>{
+const v=document.querySelector('.view'),g=v.querySelector('svg'),W=+g.getAttribute('width');let k,x,y,p={};
+const draw=()=>g.style.transform=`translate(${x}px,${y}px) scale(${k})`,fit=()=>{k=v.clientWidth/W;x=y=0;draw()};
+const zoom=(f,a,b)=>{f=Math.min(3,Math.max(.03,k*f))/k;x=a-(a-x)*f;y=b-(b-y)*f;k*=f;draw()};
+v.onwheel=e=>{e.preventDefault();const r=v.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)};
+v.onpointerdown=e=>{v.setPointerCapture(e.pointerId);p[e.pointerId]=[e.clientX,e.clientY]};
+v.onpointermove=e=>{const o=p[e.pointerId];if(!o)return;x+=e.clientX-o[0];y+=e.clientY-o[1];p[e.pointerId]=[e.clientX,e.clientY];draw()};
+v.onpointerup=v.onpointercancel=e=>delete p[e.pointerId];
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>+b.dataset.z?zoom(+b.dataset.z,v.clientWidth/2,v.clientHeight/2):fit());fit()}</script>'''
 
 def main(out):
     netlistsvg = shutil.which('netlistsvg') or sys.exit('netlistsvg not found: npm install -g netlistsvg')
@@ -48,12 +75,18 @@ def main(out):
         w = float(re.search(r'width="([\d.]+)"', s)[1])
         page.append((m, re.sub(r'<\?xml.*?\?>', '', s), w))
         print(svg)
-    nav = ''.join(f'<a href="#{m}">{m}</a>' for m, *_ in page)
-    body = ''.join(f'<section id="{m}"><h2>{m}</h2><div style="width:max(100%,{w:.0f}px)">{s}</div></section>' for m, s, w in page)
+    whole = os.path.join(out, 'whole_chip.svg')
+    whole_chip(src, whole); print(whole)
+    nav = '<a href="#whole_chip">whole chip</a>' + ''.join(f'<a href="#{m}">{m}</a>' for m, *_ in page)
+    body = ('<section id="whole_chip"><h2>whole chip</h2><button data-z="1.5">+</button><button data-z=".67">-</button>'
+            '<button data-z="0">Fit</button>Scroll to zoom, drag to move. Clock and reset are not drawn. Filled boxes are registers.'
+            f'<div class="view">{open(whole, encoding="utf-8").read()}</div></section>')
+    body += ''.join(f'<section id="{m}"><h2>{m}</h2><div style="width:max(100%,{w:.0f}px)">{s}</div></section>' for m, s, w in page)
     open(os.path.join(out, 'index.html'), 'w', encoding='utf-8').write(
         '<!DOCTYPE html><meta charset="utf-8"><title>Schematics</title><meta name="viewport" content="width=device-width">'
         '<style>body{margin:0;font:16px sans-serif;background:'+GROUND+';color:'+INK+'}nav{position:sticky;top:0;background:#23272b;padding:10px 16px;display:flex;gap:18px;overflow:auto}'
-        f'nav a{{color:#fff}}section{{padding:16px;overflow:auto;scroll-margin-top:44px}}svg{{display:block}}</style><nav>{nav}</nav>{body}')
+        f'nav a{{color:#fff}}section{{padding:16px;overflow:auto;scroll-margin-top:44px}}svg{{display:block}}.view{{height:80vh;overflow:hidden;cursor:grab;border:1px solid #444;margin-top:10px;touch-action:none}}.view svg{{transform-origin:0 0}}'
+        f'button{{background:#23272b;color:inherit;border:1px solid #666;padding:8px 16px;font-size:16px;margin-right:8px}}</style><nav>{nav}</nav>{body}{SCRIPT}')
 
 if __name__ == '__main__':
     main(os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'schematics'))
