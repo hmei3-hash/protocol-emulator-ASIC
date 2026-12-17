@@ -1,0 +1,8 @@
+{
+  "": "Limits for the GDS build, checked by tools/ppa.py in CI. Changing a limit is an architecture decision: record it in DECISIONS.md.",
+  "fmax_mhz_min": 60,
+  "cell_area_um2_max": 115000,
+  "utilization_pct_max": 60,
+  "power_mw_max": 5,
+  "violations_max": 0
+}

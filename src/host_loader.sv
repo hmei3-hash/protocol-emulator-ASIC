@@ -59,6 +59,10 @@ module host_loader (
     output logic [15:0] cfg_poly,
     output logic [15:0] cfg_init,
     output logic        run,
+`ifdef FORMAL
+    output logic        f_commit, f_selected, f_sck_rise,
+    output logic [4:0]  f_nbits,
+`endif
     output logic        soft_rst
 );
     // 2-flop synchronizers; sck gets a third flop for edge detection.
@@ -124,6 +128,13 @@ module host_loader (
         end
     end
     assign miso_o = out_sh[15];
+
+`ifdef FORMAL
+    assign f_commit   = commit;
+    assign f_selected = selected;
+    assign f_sck_rise = sck_rise;
+    assign f_nbits    = nbits;
+`endif
 
     logic [7:0] addr;
     assign addr       = shreg[23:16];

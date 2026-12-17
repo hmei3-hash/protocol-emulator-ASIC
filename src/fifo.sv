@@ -21,6 +21,10 @@ module fifo #(
     output logic          empty,
     output logic          full,
     output logic [AW:0]   level,        // number of entries, 0 .. 2**AW
+`ifdef FORMAL
+    output logic [AW:0]   f_wptr, f_rptr,
+    output logic [(W << AW)-1:0] f_mem,
+`endif
     output logic          overflow
 );
     localparam int DEPTH = 1 << AW;
@@ -28,6 +32,12 @@ module fifo #(
     logic [W-1:0] mem [DEPTH];          // not reset: never read before it is written
     logic [AW:0]  wptr, rptr;
     logic         push_ok, pop_ok;
+
+`ifdef FORMAL
+    assign f_wptr = wptr;
+    assign f_rptr = rptr;
+    for (genvar i = 0; i < DEPTH; i++) assign f_mem[i*W +: W] = mem[i];
+`endif
 
     assign empty   = (wptr == rptr);
     assign full    = (wptr[AW] != rptr[AW]) & (wptr[AW-1:0] == rptr[AW-1:0]);

@@ -26,7 +26,7 @@ def run(cmd):
     if p.returncode: sys.exit(f'{cmd[0]} failed:\n{p.stdout[-2000:]}{p.stderr[-2000:]}')
 
 def whole_chip(src, svg):
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(svg)) as tmp:
         flat, parts = os.path.join(tmp, 'flat.json'), os.path.join(tmp, 'parts.json')
         json.dump(PARTS, open(parts, 'w'))
         run(['yosys', '-q', '-p', f'read_verilog -sv {src}; hierarchy -top {TOP}; proc; '

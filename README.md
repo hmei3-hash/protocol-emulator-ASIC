@@ -8,6 +8,8 @@ Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protoco
 
 **Status:** one engine, transmit and receive (one direction at a time). Working in RTL and post-synthesis (generic gates) simulation: UART 8N1 and 8E1 both ways, Manchester transmit, and packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN. No SPI, I2C, bidirectional pins or GDS yet.
 
+How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
+
 ## Files
 `src/`
 - `tt_um_hmei3_protocol_engine.sv`: Tiny Tapeout top level
@@ -27,14 +29,9 @@ Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protoco
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 
 ## Tests
-Every push runs, in GitHub Actions: all testbenches with fixed and new random data, the assembler checks, lint, the chip tests on the synthesized netlist, and a set of injected bugs that the tests must catch. Changes to the design also build the GDS, run the Tiny Tapeout precheck, and repeat the chip tests on the final gate-level netlist.
+Every push runs, in GitHub Actions: all testbenches with fixed and new random data, the assembler checks, lint, project rules, formal proofs of four modules (`formal/`), the chip tests on the synthesized netlist, and a set of injected bugs that the tests must catch. Changes to the design also build the GDS, check speed, area and power against `ppa_budget.json`, run the Tiny Tapeout precheck, and repeat the chip tests on the final gate-level netlist.
 
-Locally, with Icarus Verilog 12 or later:
-
-```
-python test/run.py sim
-python test/run.py --help
-```
+Locally: `python test/run.py verify` runs everything and writes `reports/verify.md`. `python test/run.py --help` lists the parts and the tools they need.
 
 ModelSim, from the `test` folder: `do runlab.do`
 

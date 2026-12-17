@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Runs the tests with open-source tools, locally and in CI.
+"""Runs the checks with open-source tools, locally and in CI.
 
+  python run.py verify                        everything below except gl, with a report
   python run.py sim [--seeds N] [--first S]   all testbenches on the RTL
   python run.py asm                           assembler checks, programs up to date
   python run.py lint                          Verilator
+  python run.py rules                         project rules learned from past mistakes
+  python run.py formal                        proofs in formal/, for all time (induction)
   python run.py netlist                       Yosys synthesis, chip tests on the result
   python run.py mutate                        inject bugs, the tests must catch them
   python run.py gl                            chip tests on gate_level_netlist.v (Tiny Tapeout)
 
-Needs iverilog; lint needs verilator; netlist needs yosys.
+Needs iverilog; lint needs verilator; netlist needs yosys; formal needs yosys and z3
+(pip install z3-solver). verify writes reports/verify.md: that file is the evidence.
 """
-import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys, tempfile
+import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys, tempfile, time
 
 TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
@@ -35,7 +39,10 @@ def simulate(tb, design, cwd=TEST, seed=0, defines=()):
         except subprocess.TimeoutExpired: return False, 'timeout'
     return code == 0 and bool(re.search(rf'^PASS {tb}', log, re.M)) and 'FAIL' not in log, log
 
+RESULTS = []                                      # (check, ok) for the evidence report
+
 def report(name, ok, log=''):
+    RESULTS.append((name, bool(ok)))
     print(f'{"PASS" if ok else "FAIL"}  {name}', flush=True)
     if not ok: print('\n'.join(log.splitlines()[-40:]), flush=True)
     return ok
@@ -66,6 +73,60 @@ def cmd_asm(a):
 def cmd_lint(a):
     code, log = sh(['verilator', '--lint-only', '-Wall', '-Wno-DECLFILENAME', '-Wno-TIMESCALEMOD', '--top-module', TOP, *rtl()])
     return report('verilator lint', code == 0, log)
+
+def cmd_rules(a):
+    """Each rule stands for a mistake that cost time once. Add one instead of a reminder."""
+    ok, files = True, {os.path.basename(f): open(f, encoding='utf-8').read() for f in rtl()}
+    code = {f: re.sub(r'//.*', '', s) for f, s in files.items()}
+    def rule(what, bad): nonlocal ok; ok &= report(what, not bad, 'found in: ' + ', '.join(map(str, bad)))
+    rule("no '1 or '0 as a parameter default (Yosys 0.33 made '1 into 1)",
+         [f for f, s in code.items() if re.search(r"parameter[^,;)]*=\s*'[01]\b", s)])
+    rule('no return statement in RTL (Yosys 0.33 rejects it)', [f for f, s in code.items() if re.search(r'\breturn\b', s)])
+    rule('no initial block, delay or latch in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d|\balways_latch\b', s)])
+    rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() != 'posedge clk'])
+    info, do = open(os.path.join(ROOT, 'info.yaml')).read(), open(os.path.join(TEST, 'runlab.do')).read()
+    listed = set(re.findall(r'^\s+- "(\S+\.sv)"', info, re.M))
+    rule('info.yaml lists exactly the files in src/', sorted(listed ^ set(files)))
+    rule('runlab.do compiles every source and testbench', [f for f in [*files, *(t + '.sv' for t in ALL)] if f'/{f}"' not in do])
+    rule('runlab.do sets onfinish on the vsim line (ModelSim rejects it earlier)', re.findall(r'^onfinish.*', do, re.M))
+    rule('text files use LF line endings', [f for f in sh(['git', 'ls-files', '--eol'], ROOT)[1].splitlines() if 'w/crlf' in f])
+    sys.path.insert(0, ROOT); import asm
+    ctl = {n: int(v, 2) for n, v in re.findall(r"OP_(\w+)\s*= 3'b(\d+)", files['control.sv'])}
+    use = {'SET': 'set x, 0', 'WAIT': 'wait 0, 0', 'IN': 'in 0', 'OUT': 'out x, 1', 'FIFO': 'pull', 'JMP': 'jmp 0'}
+    rule('assembler and decoder agree on every opcode', [n for n in use if asm.encode(use[n], {}) >> 13 != ctl.get(n)] + sorted(set(ctl) - set(use)))
+    return ok
+
+def prove(name):
+    with tempfile.TemporaryDirectory(dir=TEST) as tmp:    # some Yosys builds may only write below the current folder
+        smt = os.path.join(tmp, 'm.smt2')
+        code, log = sh(['yosys', '-q', '-p', f'read_verilog -formal -DFORMAL -sv src/{name}.sv formal/{name}_f.sv; prep -flatten -top {name}_f; '
+                        f'async2sync; dffunmap; write_smt2 -wires {smt}'], ROOT)
+        if code or 'no driver' in log: return False, log
+        for args in (['-t', '12'], ['-i', '-t', '10']):   # no violation from reset, then induction
+            code, out = sh(['yosys-smtbmc', '-s', 'z3', '--noprogress', *args, smt], timeout=900)
+            if code or 'Status: PASSED' not in out: return False, log + out
+    return True, ''
+
+def cmd_formal(a):
+    names = [os.path.basename(f)[:-5] for f in sorted(glob.glob(os.path.join(ROOT, 'formal', '*_f.sv')))]
+    return all(pool([(f'proved: {n}', prove, n) for n in names]))
+
+def cmd_verify(a):
+    parts, t0, ok = ['rules', 'asm', 'lint', 'formal', 'sim', 'netlist', 'mutate'], time.time(), True
+    rows = []
+    for p in parts:
+        print(f'--- {p}', flush=True); RESULTS.clear(); t = time.time()
+        try: good = bool(globals()['cmd_' + p](a))
+        except FileNotFoundError as e: good = report(f'{p}: tool missing', False, str(e))
+        bad = [n for n, o in RESULTS if not o]
+        rows.append(f'| {p} | {"PASS" if good else "**FAIL**"} | {len(RESULTS) - len(bad)} / {len(RESULTS)} | {time.time() - t:.0f} s | {"; ".join(bad)} |')
+        ok &= good
+    rev = sh(['git', 'describe', '--always', '--dirty'], ROOT)[1].strip()
+    os.makedirs(os.path.join(ROOT, 'reports'), exist_ok=True)
+    text = '\n'.join([f'# Verification of {rev}: {"PASS" if ok else "FAIL"}', '', f'Seeds {a.first} to {a.first + a.seeds - 1}. {time.time() - t0:.0f} s.', '',
+                      '| Part | Result | Checks | Time | Failed |', '|---|---|---|---|---|', *rows, ''])
+    open(os.path.join(ROOT, 'reports', 'verify.md'), 'w').write(text); print(text)
+    return ok
 
 def cmd_netlist(a):
     with tempfile.TemporaryDirectory() as tmp:
@@ -129,7 +190,7 @@ def cmd_mutate(a):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('cmd', choices=['sim', 'asm', 'lint', 'netlist', 'mutate', 'gl'])
+    p.add_argument('cmd', choices=['verify', 'sim', 'asm', 'rules', 'lint', 'formal', 'netlist', 'mutate', 'gl'])
     p.add_argument('--seeds', type=int, default=1); p.add_argument('--first', type=int, default=0)
     a = p.parse_args()
     sys.exit(0 if globals()['cmd_' + a.cmd](a) else 1)

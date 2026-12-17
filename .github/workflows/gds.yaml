@@ -1,7 +1,7 @@
 name: gds
 on:
   push:
-    paths: ['src/**', 'info.yaml', 'test/**', 'programs/**', '.github/workflows/gds.yaml']
+    paths: ['src/**', 'info.yaml', 'test/**', 'programs/**', 'ppa_budget.json', 'tools/ppa.py', '.github/workflows/gds.yaml']
   workflow_dispatch:
 
 concurrency:
@@ -17,6 +17,8 @@ jobs:
         uses: TinyTapeout/tt-gds-action@ttihp27a
         with:
           pdk: ihp-sg13cmos5l
+      - name: PPA limits
+        run: python3 tools/ppa.py check runs/wokwi/final/metrics.json
 
   precheck:
     needs: gds

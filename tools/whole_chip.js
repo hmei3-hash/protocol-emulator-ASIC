@@ -50,6 +50,7 @@ function node(id, where, kind, label, ins, outs) {
 for (const [n, v] of Object.entries(mod.ports)) if (!['clk', 'ena', 'uio_in', 'uio_out', 'uio_oe'].includes(n))
   node('pin:' + n, '', 'pin', n, v.direction === 'output' ? [['A', v.bits]] : [], v.direction === 'input' ? [['Y', v.bits]] : []);
 for (const [n, c] of Object.entries(mod.cells)) {
+  if (c.type === '$scopeinfo') continue;                   // newer Yosys keeps a marker per flattened module
   const t = c.type.replace(/^\$/, ''), dir = c.port_directions;
   const con = Object.entries(c.connections).filter(([p]) => !HIDE.has(p));
   const ins = con.filter(([p]) => dir[p] === 'input'), outs = con.filter(([p]) => dir[p] === 'output');

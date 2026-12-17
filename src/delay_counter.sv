@@ -23,12 +23,18 @@ module delay_counter #(
     input  logic         run,           // 0 = paused: count is frozen
     input  logic         load,          // = exec
     input  logic [W-1:0] delay_in,      // = instr[12:8]
+`ifdef FORMAL
+    output logic [W-1:0] f_dcnt,
+`endif
     output logic         dcnt_zero
 );
     logic [W-1:0] dcnt;
     logic [W-1:0] dcnt_next;
     logic         en;
 
+`ifdef FORMAL
+    assign f_dcnt = dcnt;
+`endif
     assign dcnt_zero = (dcnt == '0);                      // NOR of all bits
     assign en        = load | (run & ~dcnt_zero);         // update when loading, or counting while running
     assign dcnt_next = load ? delay_in : (dcnt - 1'b1);   // 2:1 mux, sel = load

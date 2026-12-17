@@ -17,3 +17,4 @@ src/config_merged.json
 test/results.xml
 test/gate_level_netlist.v
 schematics/
+reports/
