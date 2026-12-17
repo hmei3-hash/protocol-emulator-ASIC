@@ -257,15 +257,18 @@ module engine_tb;
                 if (w[15:13] == 5 && $urandom % 2) w[7:0] = 32 + ($urandom % 3);      // PUSH
                 if (w[15:13] == 5 && $urandom % 8 == 0) w[7:0] = 64;                  // INIT
                 if (w[15:13] == 2 && $urandom % 2) w[4:0] = $urandom % 5;             // WAIT
-                if (w[15:13] == 6) begin if (p % 2) w[15:13] = 0; else begin w[7] = 0; if ($urandom % 3 == 0) w[6:5] = 2; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // in every second program: a CHECK halts
+                if (w[15:13] == 6) begin if (p % 2) w[15:13] = 0; else begin w[7] = 0; if ($urandom % 2) w[6:5] = 2 + $urandom % 2; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // in every second program: a CHECK halts
                 if (w[15:13] < 3 && $urandom % 4 != 0) w[7:6] = 0;
                 if ($urandom % 2) w[12:10] = 0;
                 if ($urandom % 4 != 0) w[12:9] = 0;
+                if (p < 8 && i == 0) w = (p / 2 == 2) ? 16'hA040 : 16'h6000;          // every kind of CHECK for sure:
+                if (p < 8 && i == 1) w = 16'hC000 | ((p / 2) << 5);                     // INIT or IN 0, then CHECK
                 load(i, w); n_op[w[15:13]]++;
             end
             c_lut = $urandom; c_lim = $urandom; c_ones = $urandom; c_poly = $urandom; c_init = $urandom;
             c_side = $urandom; c_div = ($urandom % 2) ? 0 : $urandom % 6; if (c_div > 0) n_div++;
             if ($urandom % 4 == 0) begin c_poly = 16'h8000; c_init = 0; end
+            if (p / 2 == 2) c_init = c_init | 1;
             p_push = 1 << ($urandom % 7); p_pop = 16 << ($urandom % 6);             // one push per 1 .. 64 clocks
             repeat (600) begin
                 run      = ($urandom % 8 != 0);

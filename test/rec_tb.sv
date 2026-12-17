@@ -199,6 +199,8 @@ module rec_tb;
         heng = 0; hstat; check(!hst[8], "I2C sniffer alive"); drain; compare("I2C bytes read from the recording");
         wr(8'h0F, 16'h0006); wait_rec; #(TCLK * 50); drain; compare("and again from the same recording");
         heng = 1; hstat; check(hst[8] === 1'b1, "UART guess on the I2C line gives up");
+        heng = 0; tx(8'h55); wr(8'h0F, 16'h0002); hstat; check(hst[7:4] === 4'd1, "playing alone does not touch the engines");
+        wr(8'h0F, 16'h0006); hstat; check(hst[7:4] === 4'd0, "playing with bit 2 restarts them");
 
         if (errors == 0) $display("PASS rec_tb"); else $display("FAILED rec_tb: %0d errors", errors);
         $finish;
