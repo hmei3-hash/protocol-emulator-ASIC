@@ -1,74 +1,80 @@
 `timescale 1ns/10ps
 // ============================================================================
-// host_loader.sv  --  SPI target used by the host MCU
+// host_loader.sv  --  SPI target used by the host MCU, for N_ENG engines
 //
-// SPI mode 0, MSB first, one 24-bit frame per CS_n low period:
-//   [23:16] address   [15:0] data
+// SPI mode 0, MSB first. One transfer per CS_n low period:
+//   8 address bits, then any number of data units for that address.
+//   FIFO addresses move bytes (8 bits each), all others 16-bit words.
+//   Word addresses count up after each word, so a program loads in one transfer.
+// Address bit 6 selects the engine. Bit 7 must be 0.
 //
-// Address map:
-//   0x00         TX FIFO: push data[7:0]
-//   0x01         RX FIFO: remove the byte returned in this frame (data ignored)
-//   0x05         control: bit 0 = run, bit 1 = engine soft reset (one-cycle pulse,
-//                restarts the program and empties both FIFOs)
-//   0x06         clock divider: clocks per engine tick - 1
-//   0x07         pins: [4:0] open drain on uio, [9:5] push-pull output on uio,
-//                [14:10] engine input from uio instead of ui_in, [15] side-set
-//   0x08         Protocol ALU: [7:0] LUT, [10:8] stuffing limit (0 = off),
-//                [11] count only 1s
-//   0x09         Protocol ALU: CRC polynomial, left-aligned
-//   0x0A         Protocol ALU: CRC start value, left-aligned
-//   0x20..0x3F   instruction memory word 0..31
-//   other        ignored
+// Per engine:
+//   0x00  W  TX FIFO: every byte is pushed
+//   0x01  R  RX FIFO: every byte read is removed once its 8th bit has been clocked.
+//            Read only as many bytes as the level says; an empty FIFO returns 0.
+//   0x02  R  status: {tx_overflow, tx_full, tx_empty, waiting at PULL,
+//                     run, rx_overflow, rx_empty, 0, tx_level[3:0], rx_level[3:0]}
+//   0x05  W  control: bit 0 run, bit 1 soft reset (one-cycle pulse: restarts the
+//            program, empties both FIFOs), bit 2 the same for all engines at once
+//   0x06  W  clocks per tick - 1
+//   0x07  W  engine pins: [4:0] input i from uio[i] instead of ui_in[i],
+//            [5] inputs 0..2 from uio[5..7], [15] side-set
+//   0x08  W  Protocol ALU: [7:0] LUT, [10:8] stuffing limit, [11] count only 1s
+//   0x09  W  Protocol ALU: CRC polynomial    0x0A  W  CRC start value
+//   0x0B  W  ready pin: [0] TX FIFO has room for 4, [1] RX FIFO holds 4 or more,
+//            [2] RX FIFO not empty. The pin is 1 if any chosen one is true.
+//   0x20..0x3F  W  instruction memory
+// For the chip (engine bit ignored):
+//   0x0C  W  uio drivers: [7:0] open drain, [15:8] push-pull
+//   0x0D  W  owner of each output, 0 = engine 0: [7:0] uio, [12:8] uo_out
+//
+// MISO during the 8 address bits, two engines: for engine 1 in [7:4] and engine 0
+// in [3:0]: {any overflow, TX full, waiting at PULL, RX not empty}.
 //
 // SCK is sampled by clk, never used as a clock. SCK high and low times must each
-// be at least 2 clk periods (use f_sck <= f_clk / 4, slower for margin).
-// A frame commits on its 24th rising SCK edge. A shorter frame is discarded when
-// CS_n rises; bits after the 24th are ignored.
-//
-// MISO returns the status byte during the first 8 bits of every frame.
-// It is the status at the CS_n falling edge:
-//   [7] TX overflow (sticky)  [6] TX full   [5] TX empty
-//   [4] engine waits at PULL  [3] run       [2:0] TX FIFO level
-// To read the status alone, send 8 clocks and raise CS_n.
-// The other 16 bits return the RX FIFO, whatever the address is:
-//   [15] a byte is valid  [14] RX overflow (sticky)  [13:11] 0  [10:8] RX level
-//   [7:0] oldest byte, 0 if none
-// Only a complete frame to address 0x01 removes that byte.
+// be at least 2 clk periods (use f_sck <= f_clk / 4, slower for margin). A unit
+// acts on its last rising SCK edge; an incomplete one is dropped when CS_n rises.
 // MISO changes 2 to 3 clk after a rising SCK edge, so it is stable when the host
-// samples on the next one. Keep CS_n high for at least 4 clk between frames, and
-// wait 4 clk from CS_n low to the first rising SCK edge.
+// samples on the next one. Keep CS_n high for at least 4 clk between transfers,
+// and wait 4 clk from CS_n low to the first rising SCK edge.
 // ============================================================================
-module host_loader (
+module host_loader #(
+    parameter int N_ENG = 2                       // 1 or 2
+) (
     input  logic        clk,
     input  logic        rst,
-    input  logic        sck_i,        // asynchronous pins
+    input  logic        sck_i,                    // asynchronous pins
     input  logic        mosi_i,
     input  logic        cs_n_i,
     output logic        miso_o,
-    input  logic [7:0]  status,
-    output logic        imem_we,
+    // per engine
+    input  logic [N_ENG*16-1:0] status,
+    input  logic [N_ENG*8-1:0] rx_rdata,       // oldest byte in the RX FIFO
+    input  logic [N_ENG*8-1:0] rx_rnext,       // the one after it
+    output logic [N_ENG-1:0] imem_we,
+    output logic [N_ENG-1:0] tx_push,
+    output logic [N_ENG-1:0] rx_pop,
+    output logic [N_ENG-1:0] run,
+    output logic [N_ENG-1:0] soft_rst,
+    output logic [N_ENG*16-1:0] cfg_div,
+    output logic [N_ENG*16-1:0] cfg_pins,
+    output logic [N_ENG*12-1:0] cfg_alu,
+    output logic [N_ENG*16-1:0] cfg_poly,
+    output logic [N_ENG*16-1:0] cfg_init,
+    output logic [N_ENG*3-1:0] cfg_ready,
+    // shared
     output logic [4:0]  imem_waddr,
     output logic [15:0] imem_wdata,
-    output logic        tx_push,
     output logic [7:0]  tx_wdata,
-    input  logic        rx_empty,
-    input  logic        rx_overflow,
-    input  logic [2:0]  rx_level,
-    input  logic [7:0]  rx_rdata,
-    output logic        rx_pop,
-    output logic [7:0]  cfg_lut,
-    output logic [2:0]  cfg_limit,
-    output logic        cfg_ones,
-    output logic [15:0] cfg_poly,
-    output logic [15:0] cfg_init,
-    output logic [15:0] cfg_div,
-    output logic [15:0] cfg_pins,
-    output logic        run,
+    output logic [15:0] cfg_uio,
+    output logic [12:0] cfg_owner
 `ifdef FORMAL
-    output logic        f_commit, f_selected, f_sck_rise,
+    , output logic      f_selected, f_sck_rise, f_unit,
     output logic [4:0]  f_nbits,
+    output logic        f_have_addr,
+    output logic [N_ENG-1:0] f_rx_shown,
+    output logic [7:0]  f_addr
 `endif
-    output logic        soft_rst
 );
     // 2-flop synchronizers; sck gets a third flop for edge detection.
     logic [2:0] sck_q;
@@ -90,94 +96,159 @@ module host_loader (
     assign sck_rise = sck_q[1] & ~sck_q[2];
     assign selected = ~cs_n_q[1];
 
-    // Shift in 24 bits, then hold the count at 24 until CS_n rises.
-    logic [23:0] shreg;
-    logic [4:0]  nbits;
-    logic        commit;              // one-cycle pulse after the 24th bit
+    // Address first, then units of 8 or 16 bits.
+    logic [7:0]  addr, addr_next;
+    logic        have_addr, is_byte, last_bit;
+    logic [15:0] shreg, word;             // word: shreg with the bit that arrives now
+    logic [3:0]  nbits;
+    logic        unit;                    // one-cycle pulse: a unit is complete in shreg
+    logic [7:0]  uaddr;                   // its address
+
+    assign word     = {shreg[14:0], mosi_q[1]};
+    assign is_byte  = (addr[5:1] == 5'd0);                        // 0x00, 0x01
+    assign last_bit = have_addr ? (nbits == (is_byte ? 4'd7 : 4'd15)) : (nbits == 4'd7);
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            shreg  <= '0;
-            nbits  <= '0;
-            commit <= 1'b0;
+            shreg     <= '0;
+            nbits     <= '0;
+            addr      <= '0;
+            uaddr     <= '0;
+            have_addr <= 1'b0;
+            unit      <= 1'b0;
         end else begin
-            commit <= 1'b0;
+            unit <= 1'b0;
             if (!selected) begin
-                nbits <= '0;
-            end else if (sck_rise && nbits != 5'd24) begin
-                shreg  <= {shreg[22:0], mosi_q[1]};
-                nbits  <= nbits + 5'd1;
-                commit <= (nbits == 5'd23);
+                nbits     <= '0;
+                have_addr <= 1'b0;
+            end else if (sck_rise) begin
+                shreg <= word;
+                nbits <= last_bit ? 4'd0 : nbits + 4'd1;
+                if (last_bit) begin
+                    have_addr <= 1'b1;
+                    if (!have_addr)
+                        addr <= word[7:0];
+                    else begin
+                        unit  <= 1'b1;
+                        uaddr <= addr;
+                        addr  <= addr_next;
+                    end
+                end
             end
         end
     end
 
-    // MISO: status follows the live value while deselected and shifts out first;
-    // the RX word is loaded on the 8th rising edge.
-    logic [15:0] out_sh;
-    logic        rx_shown;            // this frame returns a valid RX byte
+    // ------------------------------------------------------------------
+    // MISO: summary while the address comes in, then the addressed value.
+    // Loaded on the last rising edge before each unit.
+    // ------------------------------------------------------------------
+    logic [7:0]  next_addr;               // address of the unit that starts after this edge
+    logic [15:0] out_sh, reply;
+    logic [7:0]  summary;
+    logic        eng_next;
+
+    assign addr_next = is_byte ? addr : {addr[7:5], addr[4:0] + 5'd1};
+    assign next_addr = have_addr ? addr_next : word[7:0];
+    assign eng_next  = next_addr[6] & (N_ENG > 1);
+
+    always_comb begin
+        summary = '0;
+        for (int e = 0; e < N_ENG; e++)
+            summary[4*e +: 4] = {status[e*16+15] | status[e*16+10], status[e*16+14], status[e*16+12], ~status[e*16+9]};
+    end
+
+    // A read byte leaves the FIFO on its last rising edge. MISO must already show the
+    // following one then, so that is taken from the second entry.
+    logic [N_ENG-1:0] rx_shown;           // the byte on MISO came from a non-empty FIFO
+    logic             more, rx_valid;
+    logic [7:0]       rx_byte;
+    assign more     = have_addr & rx_shown[eng_next];
+    assign rx_byte  = more ? rx_rnext[eng_next*8 +: 8] : rx_rdata[eng_next*8 +: 8];
+    assign rx_valid = more ? (status[eng_next*16 +: 4] > 4'd1) : ~status[eng_next*16+9];
+
+    always_comb begin
+        reply = 16'h0000;
+        if (!next_addr[7] && next_addr[5:0] == 6'h01) reply = {(rx_valid ? rx_byte : 8'h00), 8'h00};
+        if (!next_addr[7] && next_addr[5:0] == 6'h02) reply = status[eng_next*16 +: 16];
+    end
+
     always_ff @(posedge clk) begin
-        if (rst) begin
-            out_sh   <= '0;
-            rx_shown <= 1'b0;
-        end else if (!selected) begin
-            out_sh   <= {status, 8'h00};
-            rx_shown <= 1'b0;
-        end else if (sck_rise) begin
-            if (nbits == 5'd7) begin
-                out_sh   <= {~rx_empty, rx_overflow, 3'b000, rx_level,
-                             rx_empty ? 8'h00 : rx_rdata};
-                rx_shown <= ~rx_empty;
-            end else
-                out_sh   <= {out_sh[14:0], 1'b0};
-        end
+        if (rst)
+            out_sh <= '0;
+        else if (!selected)
+            out_sh <= {summary, 8'h00};
+        else if (sck_rise)
+            out_sh <= last_bit ? reply : {out_sh[14:0], 1'b0};
     end
     assign miso_o = out_sh[15];
 
-`ifdef FORMAL
-    assign f_commit   = commit;
-    assign f_selected = selected;
-    assign f_sck_rise = sck_rise;
-    assign f_nbits    = nbits;
-`endif
-
-    logic [7:0] addr;
-    assign addr       = shreg[23:16];
-    assign imem_we    = commit & (addr[7:5] == 3'b001);   // 0x20..0x3F
-    assign imem_waddr = addr[4:0];
-    assign imem_wdata = shreg[15:0];
-    assign tx_push    = commit & (addr == 8'h00);
+    // ------------------------------------------------------------------
+    // Actions
+    // ------------------------------------------------------------------
+    logic [5:0] reg_a;
+    logic       act, eng_u;
+    assign reg_a      = uaddr[5:0];
+    assign act        = unit & ~uaddr[7];
+    assign eng_u      = uaddr[6] & (N_ENG > 1);
+    assign imem_waddr = reg_a[4:0];
+    assign imem_wdata = shreg;
     assign tx_wdata   = shreg[7:0];
-    assign rx_pop     = commit & (addr == 8'h01) & rx_shown;
 
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            cfg_lut   <= '0;
-            cfg_limit <= '0;
-            cfg_ones  <= 1'b0;
-            cfg_poly  <= '0;
-            cfg_init  <= '0;
-            cfg_div   <= '0;
-            cfg_pins  <= '0;
-        end else if (commit) begin
-            if (addr == 8'h08) {cfg_ones, cfg_limit, cfg_lut} <= shreg[11:0];
-            if (addr == 8'h09) cfg_poly <= shreg[15:0];
-            if (addr == 8'h0A) cfg_init <= shreg[15:0];
-            if (addr == 8'h06) cfg_div  <= shreg[15:0];
-            if (addr == 8'h07) cfg_pins <= shreg[15:0];
-        end
-    end
+    for (genvar e = 0; e < N_ENG; e++) begin : eng
+        logic mine;
+        assign mine        = act & (eng_u == 1'(e));
+        assign imem_we[e]  = mine & reg_a[5];
+        assign tx_push[e]  = mine & (reg_a == 6'h00);
+        assign rx_pop[e]   = sck_rise & selected & last_bit & have_addr & rx_shown[e];
 
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            run      <= 1'b0;
-            soft_rst <= 1'b0;
-        end else begin
-            soft_rst <= 1'b0;
-            if (commit && addr == 8'h05) begin
-                run      <= shreg[0];
-                soft_rst <= shreg[1];
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                run[e]       <= 1'b0;
+                soft_rst[e]  <= 1'b0;
+                cfg_div[e*16 +: 16]   <= '0;
+                cfg_pins[e*16 +: 16]  <= '0;
+                cfg_alu[e*12 +: 12]   <= '0;
+                cfg_poly[e*16 +: 16]  <= '0;
+                cfg_init[e*16 +: 16]  <= '0;
+                cfg_ready[e*3 +: 3] <= '0;
+                rx_shown[e]  <= 1'b0;
+            end else begin
+                soft_rst[e] <= 1'b0;
+                if ((mine | (act & shreg[2])) && reg_a == 6'h05) begin
+                    run[e]      <= shreg[0];
+                    soft_rst[e] <= shreg[1];
+                end
+                if (mine) begin
+                    if (reg_a == 6'h06) cfg_div[e*16 +: 16]   <= shreg;
+                    if (reg_a == 6'h07) cfg_pins[e*16 +: 16]  <= shreg;
+                    if (reg_a == 6'h08) cfg_alu[e*12 +: 12]   <= shreg[11:0];
+                    if (reg_a == 6'h09) cfg_poly[e*16 +: 16]  <= shreg;
+                    if (reg_a == 6'h0A) cfg_init[e*16 +: 16]  <= shreg;
+                    if (reg_a == 6'h0B) cfg_ready[e*3 +: 3] <= shreg[2:0];
+                end
+                if (!selected)                rx_shown[e] <= 1'b0;
+                else if (sck_rise & last_bit) rx_shown[e] <= rx_valid & (next_addr == {1'b0, 1'(e), 6'h01});
             end
         end
     end
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            cfg_uio   <= '0;
+            cfg_owner <= '0;
+        end else if (act) begin
+            if (reg_a == 6'h0C) cfg_uio   <= shreg;
+            if (reg_a == 6'h0D) cfg_owner <= shreg[12:0];
+        end
+    end
+
+`ifdef FORMAL
+    assign f_selected  = selected;
+    assign f_sck_rise  = sck_rise;
+    assign f_unit      = unit;
+    assign f_nbits     = {1'b0, nbits};
+    assign f_have_addr = have_addr;
+    assign f_rx_shown  = rx_shown;
+    assign f_addr      = addr;
+`endif
 endmodule

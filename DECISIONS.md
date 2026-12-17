@@ -6,6 +6,9 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 - **License.** The competition wants an open-source design. Proposal: Apache-2.0, as in the Tiny Tapeout template.
 
 ## Made
+- **2026-12-17 Two engines** with separate programs, configuration and FIFOs, no shared state. Outputs have an owner, inputs can be read by both.
+- **2026-12-17 Host port** carries several units per transfer: about 32 clocks per byte instead of 100. FIFOs are 8 bytes deep. Two ready pins let the host use its own DMA; the chip has none.
+- **2026-12-17 Limits raised for the second engine:** 190000 um2, 10 mW, 8x2 tiles.
 - **2026-12-17 Features first.** Finish all planned functions, then optimize power, speed and area.
 - **2026-12-17 Clock divider** 16 bits, integer, as an enable (tick). The clock is never divided or gated for it. Error at 115200 baud from 50 MHz: 0.5 %.
 - **2026-12-17 Side-set** one optional bit on pin 1, taken from the top bit of the delay. It acts on the first tick of an instruction even if that instruction waits, so `wait 1, 1 side 1` releases an I2C clock and waits for the target.

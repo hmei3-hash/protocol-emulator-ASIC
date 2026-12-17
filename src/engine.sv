@@ -48,15 +48,16 @@ module engine #(
     input  logic [15:0]   imem_wdata,
     input  logic          tx_push,     // TX FIFO write port, driven by host_loader
     input  logic [7:0]    tx_wdata,
-    output logic [2:0]    tx_level,    // bytes waiting in the TX FIFO, 0..4
+    output logic [3:0]    tx_level,    // bytes waiting in the TX FIFO, 0..8
     output logic          tx_empty,
     output logic          tx_full,
     output logic          tx_overflow, // sticky: a byte was pushed while full and lost
     output logic          tx_stalled,  // the engine is waiting at a PULL
     output logic          rx_empty,
     output logic          rx_overflow, // sticky: a received byte was lost
-    output logic [2:0]    rx_level,
+    output logic [3:0]    rx_level,
     output logic [7:0]    rx_rdata,    // oldest received byte
+    output logic [7:0]    rx_rnext,    // the one after it
     input  logic          rx_pop,      // RX FIFO read port, driven by host_loader
     input  logic [7:0]    cfg_lut,     // Protocol ALU configuration
     input  logic [2:0]    cfg_limit,
@@ -187,14 +188,16 @@ module engine #(
     logic [3:0] out_n;             // 1..8
     logic [7:0] out_mask, out_bits;
     logic       rx_full_unused;
+    logic [7:0] tx_rnext_unused;
 
-    fifo #(.W(8), .AW(2)) u_txf (
+    fifo #(.W(8), .AW(3)) u_txf (
         .clk      (clk),
         .rst      (core_rst),
         .push     (tx_push),
         .wdata    (tx_wdata),
         .pop      (is_pull & exec),
         .rdata    (tx_rdata),
+        .rnext    (tx_rnext_unused),
         .empty    (tx_empty),
         .full     (tx_full),
         .level    (tx_level),
@@ -205,7 +208,7 @@ module engine #(
     assign out_mask = ~(8'hFF << out_n);                 // n low bits set
     assign out_bits = osr & out_mask;
 
-    wire _unused = &{out_bits[7:5], rx_full_unused, 1'b0};
+    wire _unused = &{out_bits[7:5], rx_full_unused, tx_rnext_unused, 1'b0};
 
     always_ff @(posedge clk) begin
         if (core_rst)
@@ -268,13 +271,14 @@ module engine #(
             isr <= {rx_bit, isr[7:1]};
     end
 
-    fifo #(.W(8), .AW(2)) u_rxf (
+    fifo #(.W(8), .AW(3)) u_rxf (
         .clk      (clk),
         .rst      (core_rst),
         .push     (is_push & exec),
         .wdata    (rx_wdata),
         .pop      (rx_pop),
         .rdata    (rx_rdata),
+        .rnext    (rx_rnext),
         .empty    (rx_empty),
         .full     (rx_full_unused),
         .level    (rx_level),

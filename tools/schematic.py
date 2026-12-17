@@ -14,10 +14,12 @@ import glob, json, os, re, shutil, subprocess, sys, tempfile
 TOP = 'tt_um_hmei3_protocol_engine'
 MODULES = [TOP, 'engine', 'protocol_alu', 'delay_counter', 'fifo', 'host_loader']
 # Boxes of the whole-chip diagram: instance path -> (title, colour)
-PARTS = {'u_host': ('host_loader', '#5fb3ff'), 'u_engine': ('engine', '#e6e3da'),
-         'u_engine.u_alu': ('protocol_alu', '#ff8a5c'), 'u_engine.u_dly': ('delay_counter', '#c59bff'),
-         'u_engine.u_txf': ('TX FIFO', '#7ddc8a'), 'u_engine.u_rxf': ('RX FIFO', '#f2d04b'),
-         'u_engine.u_ctrl': ('control', '#ff7fb8'), 'u_engine.u_imem': ('instructmem', '#4fd6cf')}
+PARTS = {'u_host': ('host_loader', '#5fb3ff')}
+for _e in (0, 1):
+    _p = f'eng[{_e}].u_engine'
+    PARTS |= {_p: (f'engine {_e}', '#e6e3da'), _p + '.u_alu': ('protocol_alu', '#ff8a5c'), _p + '.u_dly': ('delay_counter', '#c59bff'),
+              _p + '.u_txf': ('TX FIFO', '#7ddc8a'), _p + '.u_rxf': ('RX FIFO', '#f2d04b'),
+              _p + '.u_ctrl': ('control', '#ff7fb8'), _p + '.u_imem': ('instructmem', '#4fd6cf')}
 GROUND, INK = '#101214', '#e6e3da'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

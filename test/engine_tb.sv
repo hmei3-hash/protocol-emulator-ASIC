@@ -15,11 +15,12 @@ module engine_tb;
     logic [15:0] wdata = 0;
     logic        tx_push = 0, tx_empty, tx_full, tx_ovf, tx_stalled;
     logic [7:0]  tx_wdata = 0;
-    logic [2:0]  tx_level;
+    logic [3:0]  tx_level;
     logic [4:0]  pin_i = 5'h1F;
     logic        rx_pop = 0, rx_empty, rx_ovf, c_ones = 0;
-    logic [2:0]  rx_level, c_lim = 0;
-    logic [7:0]  rx_rdata, c_lut = 0;
+    logic [3:0]  rx_level;
+    logic [2:0]  c_lim = 0;
+    logic [7:0]  rx_rnext, rx_rdata, c_lut = 0;
     logic [15:0] c_poly = 0, c_init = 0, c_div = 0;
     logic        c_side = 0;
     int errors = 0, checks = 0;
@@ -29,7 +30,7 @@ module engine_tb;
                 .tx_push(tx_push), .tx_wdata(tx_wdata), .tx_level(tx_level), .tx_empty(tx_empty),
                 .tx_full(tx_full), .tx_overflow(tx_ovf), .tx_stalled(tx_stalled), .pins_out(pins),
                 .pins_in(pin_i), .rx_empty(rx_empty), .rx_overflow(rx_ovf), .rx_level(rx_level),
-                .rx_rdata(rx_rdata), .rx_pop(rx_pop), .cfg_lut(c_lut), .cfg_limit(c_lim),
+                .rx_rdata(rx_rdata), .rx_rnext(rx_rnext), .rx_pop(rx_pop), .cfg_lut(c_lut), .cfg_limit(c_lim),
                 .cfg_ones(c_ones), .cfg_poly(c_poly), .cfg_init(c_init),
                 .cfg_div(c_div), .cfg_side(c_side));
     always #5 clk = ~clk;
@@ -70,7 +71,7 @@ module engine_tb;
 
     task model_step;
         logic [15:0] w; int op, sub, imm, nxt, n, room, rroom, lo, b, k, lev, md, has;
-        room = 4 - m_q.size(); rroom = 4 - m_rq.size();   // before this clock
+        room = 8 - m_q.size(); rroom = 8 - m_rq.size();   // before this clock
         has  = m_rq.size();
         if (rst || soft_rst) begin
             m_pc = 0; m_x = 0; m_y = 0; m_wait = 0; m_pins = 1; m_osr = 0; m_isr = 0;
@@ -173,7 +174,7 @@ module engine_tb;
         checks++;
         m_stalled = run && m_wait == 0 && is_pull(m_mem[m_pc]) && m_q.size() == 0;
         if (dut.osr !== m_osr[7:0] || tx_level !== m_q.size() || tx_empty !== (m_q.size() == 0) ||
-            tx_full !== (m_q.size() == 4) || tx_ovf !== m_ovf || tx_stalled !== m_stalled) begin
+            tx_full !== (m_q.size() == 8) || tx_ovf !== m_ovf || tx_stalled !== m_stalled) begin
             errors++;
             if (errors < 10) $display("FAIL t=%0t osr %h/%h level %0d/%0d ovf %b/%b stalled %b/%b (dut/model)",
                 $time, dut.osr, m_osr[7:0], tx_level, m_q.size(), tx_ovf, m_ovf, tx_stalled, m_stalled);
@@ -181,7 +182,7 @@ module engine_tb;
         if (dut.y !== m_y[4:0] || dut.isr !== m_isr[7:0] || dut.u_alu.crc !== m_crc[15:0] ||
             dut.u_alu.run_len !== m_run[2:0] || dut.u_alu.last_bit !== m_last[0] ||
             rx_level !== m_rq.size() || rx_empty !== (m_rq.size() == 0) || rx_ovf !== m_rovf ||
-            (m_rq.size() > 0 && rx_rdata !== m_rq[0])) begin
+            (m_rq.size() > 0 && rx_rdata !== m_rq[0]) || (m_rq.size() > 1 && rx_rnext !== m_rq[1])) begin
             errors++;
             if (errors < 10) $display("FAIL t=%0t y %0d/%0d isr %h/%h crc %h/%h run %0d/%0d last %b/%0d rxlevel %0d/%0d (dut/model)",
                 $time, dut.y, m_y, dut.isr, m_isr[7:0], dut.u_alu.crc, m_crc[15:0], dut.u_alu.run_len, m_run,
@@ -205,7 +206,7 @@ module engine_tb;
     logic [9:0] bits;
     int t0, t1, n, n_op[8];
     logic [15:0] w;
-    int p_push;
+    int p_push, p_pop;
 
     int seed, burn;                              // +seed=N gives different random data
     initial begin
@@ -252,13 +253,13 @@ module engine_tb;
             c_lut = $urandom; c_lim = $urandom; c_ones = $urandom; c_poly = $urandom; c_init = $urandom;
             c_side = $urandom; c_div = ($urandom % 2) ? 0 : $urandom % 6; if (c_div > 0) n_div++;
             if ($urandom % 4 == 0) begin c_poly = 16'h8000; c_init = 0; end
-            p_push = 1 << ($urandom % 7);             // one push per 1 .. 64 clocks
+            p_push = 1 << ($urandom % 7); p_pop = 16 << ($urandom % 6);             // one push per 1 .. 64 clocks
             repeat (600) begin
                 run      = ($urandom % 8 != 0);
                 soft_rst = ($urandom % 200 == 0);
                 tx_push  = ($urandom % p_push == 0);
                 tx_wdata = $urandom;
-                rx_pop   = ($urandom % 64 == 0);
+                rx_pop   = ($urandom % p_pop == 0);
                 if ($urandom % 4 == 0) pin_i[$urandom % 5] = $urandom;
                 tick;
             end

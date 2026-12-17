@@ -27,30 +27,15 @@ module proto_tb;
     endtask
 
     // ---------------- host ----------------
-    logic [31:0] rx;
-    task send_bits(input logic [31:0] d, input int n);
-        rx = 0; cs_n = 0; #(THALF);
-        for (int i = n - 1; i >= 0; i--) begin
-            mosi = d[i]; #(THALF); rx = {rx[30:0], uo[7]}; sck = 1; #(THALF); sck = 0;
-        end
-        #(THALF); cs_n = 1; #(4*THALF);
-    endtask
-    task wr(input logic [7:0] a, input logic [15:0] d); send_bits({8'h0, a, d}, 24); endtask
-    task rd; wr(8'h01, 16'h0000); endtask        // result in rx[15:0]
+    `include "host.svh"
 
-    logic [15:0] img [0:36];
-    task start_prog;                             // img is already read
-        wr(8'h05, 16'h0002);
-        for (int i = 0; i < 32; i++) wr(8'h20 + i[7:0], img[i]);
-        for (int i = 0; i < 3; i++)  wr(8'h08 + i[7:0], img[32 + i]);
-        wr(8'h06, img[35]); wr(8'h07, img[36]);
-    endtask
+    task start_prog; load_img; endtask           // img is already read
 
     logic [7:0] got [$];
     task collect(input int n);                   // read n bytes, give up after a while
         got.delete();
         for (int k = 0; k < 400 && got.size() < n; k++) begin
-            rd; if (rx[15]) got.push_back(rx[7:0]);
+            rd; if (hvalid) got.push_back(hbyte);
         end
     endtask
 
@@ -137,7 +122,7 @@ module proto_tb;
         if (!$value$plusargs("seed=%d", seed)) seed = 0;
         repeat (seed * 7919) burn = $urandom;
         repeat (5) @(negedge clk); rst_n = 1; repeat (5) @(negedge clk);
-        rd; check(rx[15:0] === 16'h0000, "RX FIFO empty after reset");
+        rd; check(hst === 16'h2200, "both FIFOs empty after reset");
 
         // --- UART receive ---
         $readmemb("../programs/uart_rx.mem", img); start_prog; wr(8'h05, 16'h0001);
@@ -156,12 +141,18 @@ module proto_tb;
         tbit = 8 * TCLK;
         uart_frame(8'h5A, 0, 0, 1); #(tbit*3); uart_frame(8'h3C, 0, 0, 0); #(tbit*2);
         exp_q = {8'h3C}; collect(2); compare("UART RX: frame without stop bit is discarded");
-        for (int i = 0; i < 6; i++) uart_frame(8'h10 + i[7:0], 0, 0, 0);
+        for (int i = 0; i < 10; i++) uart_frame(8'h10 + i[7:0], 0, 0, 0);
         #(tbit*2);
         send_bits(32'h01, 8);                    // aborted read must not remove a byte
-        wr(8'h02, 16'h0000);                     // nor a complete frame to another address
-        check(rx[15:0] === 16'hC410, "RX overflow flag, 4 bytes kept, shown without removing");
-        exp_q = {8'h10, 8'h11, 8'h12, 8'h13}; collect(5); compare("UART RX: the first 4 bytes survive an overflow");
+        wr(8'h03, 16'h0000);                     // nor a transfer to another address
+        hstat; check(hst === 16'h2C08, "RX overflow flag, 8 bytes kept");
+        exp_q.delete(); got.delete(); cs_on; bits_io(8'h01, 8);       // burst of 10: two more than there are
+        for (int i = 0; i < 10; i++) begin
+            bits_io(0, 8); if (i < 8) begin got.push_back(rx[7:0]); b = 8'h10 + i[7:0]; exp_q.push_back(b); end
+            else check(rx[7:0] === 8'h00, "burst read beyond the end gives 0");
+        end
+        cs_off; compare("UART RX: the first 8 bytes survive an overflow, read in one burst");
+        hstat; check(hst[9:0] === 10'h200, "RX FIFO empty again");
 
         // --- UART with parity ---
         $readmemb("../programs/uart_par_rx.mem", img); start_prog; wr(8'h05, 16'h0001);
@@ -174,7 +165,7 @@ module proto_tb;
                 uart_frame(b, 1, k2 == 0, 0);
             end
             #(tbit*2); collect(exp_q.size()); rd;
-            if (got.size() == exp_q.size() && !rx[15]) begin
+            if (got.size() == exp_q.size() && !hvalid) begin
                 k2 = 1; foreach (got[i]) if (got[i] !== exp_q[i]) k2 = 0;
                 n_ok += k2;
             end
@@ -186,7 +177,7 @@ module proto_tb;
             b = $urandom; bits.delete(); bits.push_back(0);
             for (int k = 0; k < 8; k++) bits.push_back(b[k]);
             bits.push_back(parity(b)); bits.push_back(1);
-            fork expect_line(8); wr(8'h00, {8'h00, b}); join
+            fork expect_line(8); tx(b); join
             if (bad_at < 0) n_ok++;
         end
         check(n_ok == 40, "UART 8E1 TX: 40 random bytes, every clock");
@@ -198,7 +189,7 @@ module proto_tb;
             b = $urandom; b[0] = 0;              // starts high, so the start is visible
             bits.delete();
             for (int k = 0; k < 8; k++) begin bits.push_back(~b[k]); bits.push_back(b[k]); end
-            fork expect_line(8); wr(8'h00, {8'h00, b}); join
+            fork expect_line(8); tx(b); join
             if (bad_at < 0) n_ok++; #(TCLK*40);
         end
         check(n_ok == 40, "Manchester TX: 40 random bytes, every clock");
@@ -225,10 +216,10 @@ module proto_tb;
                 end
                 make_packet(usb[0]);
                 wr(8'h05, 16'h0002);
-                for (int i = 0; i < len && i < 4; i++) wr(8'h00, {8'h00, data[i]});
+                for (int i = 0; i < len && i < 4; i++) tx(data[i]);
                 fork
                     expect_line(16);
-                    begin wr(8'h05, 16'h0001); for (int i = 4; i < len; i++) wr(8'h00, {8'h00, data[i]}); end
+                    begin wr(8'h05, 16'h0001); for (int i = 4; i < len; i++) tx(data[i]); end
                 join
                 if (bad_at < 0) n_ok++; else if (n_ok == r) $display("  packet %0d: first error at clock %0d", r, bad_at);
             end
@@ -250,7 +241,7 @@ module proto_tb;
                     k2 = 1; n_bad++; data[len-1] = data[len-1] ^ 8'h10;
                     make_bad(usb[0], ref_crc);   // changed data with the CRC of the original
                 end
-                wr(8'h00, len - 1);
+                tx(len - 1);
                 fork drive_line; begin #(TCLK*16*8); collect(len + 1); end join
                 #(TCLK*64);
                 if (got.size() == len + 1 && got[len] === (k2 ? 8'h00 : 8'h01)) begin

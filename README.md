@@ -6,7 +6,7 @@ A reprogrammable protocol emulator chip for Jane Street's [protocol emulator ASI
 
 Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protocols like UART, SPI and I2C, so new protocols need new software, not new silicon. A small configurable **Protocol ALU** sits between the shift registers and the pins and does what plain bit-banging cannot: CRCs, parity, bit stuffing and line codes.
 
-**Status:** one engine, transmit and receive (one direction at a time unless the protocol is clocked, as SPI is). Working in RTL and post-synthesis simulation: UART 8N1 and 8E1 both ways, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
+**Status:** two independent engines. Working in RTL and post-synthesis simulation: UART 8N1 and 8E1, full duplex without gaps, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; SPI and I2C at the same time; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
 
 How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 
@@ -26,6 +26,7 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `engine_tb.sv`: random programs compared with a reference model every cycle
 - `top_tb.sv`: chip-level test, loading and UART transmit
 - `proto_tb.sv`: chip-level test of the UART, Manchester and packet programs
+- `duo_tb.sv`: both engines at the same time, bursts and ready pins
 - `bus_tb.sv`: chip-level test of SPI and I2C against bus targets, and of the clock divider
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 
@@ -62,20 +63,31 @@ Circuit diagrams, drawn from the RTL by Yosys, netlistsvg and ELK: `python tools
 
 `lut` sends the bit through the 8-entry truth table, `track` feeds it to the CRC and the run counter. `drop` keeps a bit out of the received byte, `skip` also out of the CRC.
 
+## Pins
+| Pin | Function |
+|---|---|
+| `ui_in[4:0]` | engine inputs 0-4 |
+| `ui_in[5]`, `[6]`, `[7]`, `uo_out[7]` | host SCK, MOSI, CS_n, MISO |
+| `uo_out[4:0]` | engine outputs 0-4 |
+| `uo_out[5]`, `[6]` | ready, engine 0 and 1: ask the host for a transfer, for example to start its DMA |
+| `uio[4:0]`, `uio[7:5]` | bidirectional, engine pins 0-4 and 0-2 |
+
 ## Host SPI
-Mode 0, MSB first, 24 bits per frame: 8-bit address, 16-bit data. SCK at most clk / 4.
+Mode 0, MSB first, SCK at most clk / 4. A transfer is an 8-bit address and then any number of data units. FIFO addresses move bytes, all others 16-bit words with an address that counts up, so a program loads in one transfer. Address bit 6 selects the engine.
 
 | Address | Meaning |
 |---|---|
-| `0x00` | push data[7:0] into the TX FIFO |
-| `0x01` | remove the RX byte returned in this frame |
-| `0x05` | control: bit 0 run, bit 1 engine soft reset (pulse, also empties both FIFOs) |
+| `0x00` | write bytes into the TX FIFO (8 deep) |
+| `0x01` | read bytes from the RX FIFO (8 deep) |
+| `0x02` | read status `{TX overflow, TX full, TX empty, waiting at pull, run, RX overflow, RX empty, 0, TX level[3:0], RX level[3:0]}` |
+| `0x05` | control: bit 0 run, bit 1 soft reset (pulse, also empties both FIFOs), bit 2 apply to both engines |
 | `0x06` | clocks per tick - 1 |
-| `0x07` | pins: [4:0] open drain on `uio`, [9:5] push-pull output on `uio`, [14:10] input from `uio` instead of `ui_in`, [15] side-set |
+| `0x07` | [4:0] input i from `uio[i]` instead of `ui_in[i]`, [5] inputs 0-2 from `uio[7:5]`, [15] side-set |
 | `0x08` | ALU: [7:0] LUT, [10:8] stuffing limit, [11] count only 1s |
 | `0x09`, `0x0A` | ALU: CRC polynomial, CRC start value (both left-aligned) |
+| `0x0B` | ready pin: [0] room for 4 bytes to send, [1] 4 bytes received, [2] anything received |
+| `0x0C` | whole chip: `uio` drivers, [7:0] open drain, [15:8] push-pull |
+| `0x0D` | whole chip: engine that owns an output, [7:0] `uio`, [12:8] `uo_out` |
 | `0x20`-`0x3F` | program word 0-31 |
 
-MISO returns, in every frame, 8 status bits `{TX overflow, TX full, TX empty, waiting at pull, run, TX level[2:0]}` and then 16 bits `{RX valid, RX overflow, 000, RX level[2:0], RX byte}`.
-
-Known limit: one frame moves one byte, about 100 clocks at the fastest SCK, so a UART at 8 clocks per bit can outrun the host on long back-to-back transfers.
+While the address comes in, MISO returns a summary, engine 1 in the upper and engine 0 in the lower half: `{overflow, TX full, waiting at pull, RX not empty}`.

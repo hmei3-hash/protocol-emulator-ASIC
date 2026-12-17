@@ -12,6 +12,7 @@ module bus_tb;
     wire  [7:0] uo, uio_o, uio_oe;
     wire        sda, scl, miso;
     int errors = 0;
+    logic spi_on = 0;                            // 1: the SPI target drives input 0
 
     localparam real TCLK  = 20.0;                // 50 MHz
     localparam real THALF = 47.0;
@@ -35,39 +36,23 @@ module bus_tb;
     endtask
 
     // ---------------- host ----------------
-    logic [31:0] rx;
-    task send_bits(input logic [31:0] d, input int n);
-        rx = 0; cs_n = 0; #(THALF);
-        for (int i = n - 1; i >= 0; i--) begin
-            mosi = d[i]; #(THALF); rx = {rx[30:0], uo[7]}; sck = 1; #(THALF); sck = 0;
-        end
-        #(THALF); cs_n = 1; #(4*THALF);
-    endtask
-    task wr(input logic [7:0] a, input logic [15:0] d); send_bits({8'h0, a, d}, 24); endtask
+    `include "host.svh"
 
-    logic [15:0] img [0:36];
-    task start_prog(input logic [15:0] div);
-        wr(8'h05, 16'h0002);
-        for (int i = 0; i < 32; i++) wr(8'h20 + i[7:0], img[i]);
-        for (int i = 0; i < 3; i++)  wr(8'h08 + i[7:0], img[32 + i]);
-        wr(8'h06, div); wr(8'h07, img[36]); wr(8'h05, 16'h0003);
-    endtask
+    task start_prog(input logic [15:0] div); img[35] = div; load_img; wr(8'h05, 16'h0003); endtask
 
-    logic [7:0] st;
     task push(input logic [7:0] b);              // waits while the TX FIFO is full
-        st = 8'h40;
-        for (int k = 0; k < 5000 && st[6]; k++) begin send_bits(0, 8); st = rx[7:0]; end
-        if (st[6]) fail("TX FIFO stays full"); else wr(8'h00, {8'h00, b});
+        hst = 16'h4000;
+        for (int k = 0; k < 5000 && hst[14]; k++) hstat;
+        if (hst[14]) fail("TX FIFO stays full"); else tx(b);
     endtask
     logic [7:0] got [$];
     task collect(input int n, input int tries);
         for (int k = 0; k < tries && got.size() < n; k++) begin
-            wr(8'h01, 16'h0); if (rx[15]) got.push_back(rx[7:0]);
+            rd; if (hvalid) got.push_back(hbyte);
         end
     endtask
 
     // ---------------- SPI target, mode 0 ----------------
-    logic       spi_on = 0;
     wire        s_mosi = uo[0], s_sck = uo[1], s_cs = uo[2];
     logic [7:0] s_rx [$], s_tx [$];
     logic [7:0] s_in, s_out;
@@ -222,11 +207,11 @@ module bus_tb;
         collect(4, 50); same = (got.size() == 4); if (same) for (int i = 0; i < 4; i++) if (got[i] !== d[i]) same = 0;
         check(same, "UART RX at 115200 baud, back to back");
         $readmemb("../programs/uart_tx.mem", img); start_prog(53); n_ok = 0;
-        for (int i = 0; i < 4; i++) begin b = $urandom; fork uart_out; wr(8'h00, {8'h00, b}); join if (u_ok && u_got === b) n_ok++; end
+        for (int i = 0; i < 4; i++) begin b = $urandom; fork uart_out; tx(b); join if (u_ok && u_got === b) n_ok++; end
         check(n_ok == 4, "UART TX at 115200 baud");
 
         // --- the same programs on uio pins: plain input, push-pull output ---
-        $readmemb("../programs/uart_rx.mem", img); img[36] = 16'h0400; start_prog(0); got.delete(); d.delete();
+        $readmemb("../programs/uart_rx.mem", img); img[36] = 16'h0001; start_prog(0); got.delete(); d.delete();
         check(uio_oe === 8'h00, "uio input is not driven");
         for (int i = 0; i < 4; i++) begin
             b = $urandom; d.push_back(b);
@@ -234,10 +219,10 @@ module bus_tb;
         end
         collect(4, 50); same = (got.size() == 4); if (same) for (int i = 0; i < 4; i++) if (got[i] !== d[i]) same = 0;
         check(same, "UART RX on uio0");
-        $readmemb("../programs/uart_tx.mem", img); img[36] = 16'h0020; start_prog(53); same = 1; b = 8'hA6;
+        $readmemb("../programs/uart_tx.mem", img); img[37] = 16'h0100; start_prog(53); same = 1; b = 8'hA6;
         fork
             uart_out;
-            wr(8'h00, {8'h00, b});
+            tx(b);
             repeat (5000) begin @(negedge clk); if (uio_oe !== 8'h01 || uio_o[0] !== uo[0]) same = 0; end
         join
         check(same && u_ok && u_got === b, "UART TX on uio0, push-pull");

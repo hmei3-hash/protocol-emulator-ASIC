@@ -1,7 +1,7 @@
 // Proof: fifo never loses, repeats or reorders a byte, and its flags are right.
 // One arbitrary pushed byte is followed from entry to exit.
 module fifo_f (input logic clk, rst, push, pop, pick, input logic [7:0] wdata);
-    logic [7:0] rdata; logic empty, full, overflow; logic [2:0] level, f_wptr, f_rptr; logic [31:0] f_mem;
+    logic [7:0] rdata, rnext; logic empty, full, overflow; logic [2:0] level, f_wptr, f_rptr; logic [31:0] f_mem;
     fifo dut (.*);
 
     logic init = 1'b0;
@@ -32,6 +32,7 @@ module fifo_f (input logic clk, rst, push, pop, pick, input logic [7:0] wdata);
         assert (full == (cnt == 4));
         if (track) assert (ahead < cnt && slot == val);
         if (track && ahead == 0) assert (rdata == val);
+        if (track && ahead == 1) assert (rnext == val);
     end
     always_ff @(posedge clk) if (init && !$past(rst)) begin
         if ($past(overflow)) assert (overflow);

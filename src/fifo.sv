@@ -18,6 +18,7 @@ module fifo #(
     input  logic [W-1:0]  wdata,
     input  logic          pop,
     output logic [W-1:0]  rdata,
+    output logic [W-1:0]  rnext,        // the entry after rdata, if level > 1
     output logic          empty,
     output logic          full,
     output logic [AW:0]   level,        // number of entries, 0 .. 2**AW
@@ -43,6 +44,7 @@ module fifo #(
     assign full    = (wptr[AW] != rptr[AW]) & (wptr[AW-1:0] == rptr[AW-1:0]);
     assign level   = wptr - rptr;
     assign rdata   = mem[rptr[AW-1:0]];
+    assign rnext   = mem[AW'(rptr[AW-1:0] + 1'b1)];
     assign push_ok = push & ~full;
     assign pop_ok  = pop  & ~empty;
 

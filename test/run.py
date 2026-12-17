@@ -19,8 +19,8 @@ import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys
 TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
-CHIP = ['top_tb', 'proto_tb', 'bus_tb']                     # use the chip pins only
-LATCHES = 544                 # intended ones; any other is a coding mistake
+CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb']                     # use the chip pins only
+LATCHES = 1088                # intended ones; any other is a coding mistake
 ALL = ['fifo_tb', 'engine_tb'] + CHIP
 
 def sh(cmd, cwd=TEST, timeout=1500):
@@ -83,11 +83,20 @@ def cmd_rules(a):
     rule("no '1 or '0 as a parameter default (Yosys 0.33 made '1 into 1)",
          [f for f, s in code.items() if re.search(r"parameter[^,;)]*=\s*'[01]\b", s)])
     rule('no return statement in RTL (Yosys 0.33 rejects it)', [f for f, s in code.items() if re.search(r'\breturn\b', s)])
+    rule('no packed multi-dimensional signals in RTL (Yosys 0.33 rejects them)', [f for f, s in code.items() if re.search(r'logic\s*\[[^\]]*\]\s*\[', s)])
     rule('no initial block or delay in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d', s)])
     rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv'}])
     rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() not in ('posedge clk', 'posedge gclk')])
     benches = {t: open(os.path.join(TEST, t + '.sv'), encoding='utf-8').read() for t in ALL}
     rule('no push_back of a 32-bit $urandom into a byte queue (crashes Icarus 12)', [t for t, s in benches.items() if 'push_back($urandom' in s])
+    def early(s):                                     # module-level signals used above their declaration
+        s = re.sub(r'`include "(.+?)"', lambda m: open(os.path.join(TEST, m[1]), encoding='utf-8').read(), s)
+        s = re.sub(r'//.*|"[^"\n]*"', '', s)
+        for m in re.finditer(r'^    (?:logic|wire|int|real|event)\b\s*(?:\[[^\]]*\]\s*)?(.+?);', s, re.M):
+            for d in re.sub(r'[\[{(][^\]})]*[\]})]', '', m[1]).split(','):
+                n = re.match(r'\s*(\w+)', d)[1]          # one-letter names also occur as task arguments
+                if len(n) > 1 and re.search(rf'(?<![\w.$\'\\]){n}\b', s[:m.start()]): yield n
+    rule('testbench signals are declared before their first use (Icarus 11, used by the gate-level job)', [f'{t}: {n}' for t, s in benches.items() for n in early(s)])
     info, do = open(os.path.join(ROOT, 'info.yaml')).read(), open(os.path.join(TEST, 'runlab.do')).read()
     listed = set(re.findall(r'^\s+- "(\S+\.sv)"', info, re.M))
     rule('info.yaml lists exactly the files in src/', sorted(listed ^ set(files)))
@@ -100,11 +109,11 @@ def cmd_rules(a):
     rule('assembler and decoder agree on every opcode', [n for n in use if asm.encode(use[n], {}) >> 13 != ctl.get(n)] + sorted(set(ctl) - set(use)))
     return ok
 
-def prove(name):
-    with tempfile.TemporaryDirectory(dir=TEST) as tmp:    # some Yosys builds may only write below the current folder
+def prove(name, root=ROOT):
+    with tempfile.TemporaryDirectory(dir=os.path.join(root, 'test')) as tmp:    # some Yosys builds may only write below the current folder
         smt = os.path.join(tmp, 'm.smt2')
         code, log = sh(['yosys', '-q', '-p', f'read_verilog -formal -DFORMAL -sv src/{name}.sv formal/{name}_f.sv; prep -flatten -top {name}_f; '
-                        f'async2sync; dffunmap; write_smt2 -wires {os.path.relpath(smt, ROOT)}'], ROOT)
+                        f'async2sync; dffunmap; write_smt2 -wires {os.path.relpath(smt, root)}'], root)
         if code or 'no driver' in log: return False, log
         for args in (['-t', '12'], ['-i', '-t', '10']):   # no violation from reset, then induction
             code, out = sh(['yosys-smtbmc', '-s', 'z3', '--noprogress', *args, smt], timeout=900)
@@ -171,29 +180,37 @@ MUTANTS = [
     (E, 'start & cfg_side', 'exec & cfg_side', 'side-set waits for a blocked instruction'),
     (E, '.run       (run & tick)', '.run       (run)', 'delay counts clocks instead of ticks'),
     (E, 'tick ? cfg_div :', 'tick ? cfg_div + 16\'d1 :', 'divider one clock too long'),
-    (T, '(cfg_od & ~pins) |', '(cfg_od & pins) |', 'open drain drives the wrong level'),
-    (T, '(cfg_pp & ~cfg_od)', "5'd0", 'push-pull outputs on uio never drive'),
-    (T, '(uio_in[4:0] & cfg_from)', '(uio_in[4:0] & cfg_from & cfg_od)', 'input from uio only with open drain'),
+    (T, '(od & ~p_uio)', '(od & p_uio)', 'open drain drives the wrong level'),
+    (T, '(pp & ~od)', "8'd0", 'push-pull outputs on uio never drive'),
+    (T, '(uio_in[4:0] & cfg_pins[e*16 +: 5])', '(uio_in[4:0] & cfg_pins[e*16 +: 5] & cfg_uio[4:0])', 'input from uio only with open drain'),
     ('delay_counter.sv', '(run & ~dcnt_zero)', '(~dcnt_zero)', 'delay runs while paused'),
     (F, 'push & ~full', 'push', 'push while full overwrites data'),
     (F, 'if (push & full) overflow', 'if (push & full & pop) overflow', 'overflow flag missed'),
-    (H, 'commit & (addr == 8\'h01) & rx_shown', 'commit & rx_shown', 'any frame removes an RX byte'),
-    (H, 'commit & (addr == 8\'h01) & rx_shown', 'commit & (addr == 8\'h01)', 'removes a byte the host never saw'),
-    (H, "(addr[7:5] == 3'b001)", 'addr[5]', 'loose program address decoding'),
-    (H, "commit & (addr == 8'h00)", "commit & (addr[6:0] == 7'h00)", 'loose TX address decoding'),
-    (H, 'if (!selected) begin\n                nbits', "if (1'b0) begin\n                nbits", 'aborted frame not discarded'),
+    (H, 'rx_shown[e] <= rx_valid & ', 'rx_shown[e] <= ', 'removes a byte the host never saw'),
+    (H, "(next_addr == {1'b0, 1'(e), 6'h01})", "1'b1", 'any transfer removes an RX byte'),
+    (H, 'more ? rx_rnext', "1'b0 ? rx_rnext", 'burst read repeats a byte'),
+    (H, "(status[eng_next*16 +: 4] > 4'd1)", "1'b1", 'burst read past the end returns old bytes'),
+    (H, 'unit & ~uaddr[7]', 'unit', 'addresses above 0x7F are not ignored'),
+    (H, "mine & (reg_a == 6'h00)", "act & (reg_a == 6'h00)", 'TX bytes go to both engines'),
+    (H, '(mine | (act & shreg[2]))', 'mine', 'common start does nothing'),
+    (H, 'is_byte ? addr : {','~is_byte ? addr : {', 'word address does not count up'),
+    (H, '            if (!selected) begin\n                nbits', "            if (1'b0) begin\n                nbits", 'aborted transfer not discarded'),
+    (T, '(tx_level <= 4\'d4)', '(tx_level <= 4\'d5)', 'ready with room for only 3 bytes'),
+    (T, '(rx_level >= 4\'d4)', '(rx_level >= 4\'d3)', 'ready with only 3 received bytes'),
+    (T, 'in_sel[2:0] = uio_in[7:5]', 'in_sel[2:0] = uio_in[2:0]', 'high uio inputs not selected'),
 ]
 
 def mutant(m):
     f, old, new, what = m
     with tempfile.TemporaryDirectory() as tmp:
-        for d in ('src', 'test', 'programs'): shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d), ignore=shutil.ignore_patterns('work', 'transcript'))
+        for d in ('src', 'test', 'programs', 'formal'): shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d), ignore=shutil.ignore_patterns('work', 'transcript'))
         p = os.path.join(tmp, 'src', f); s = open(p).read()
         if s.count(old) != 1: return False, f'{f}: {old!r} found {s.count(old)} times, update MUTANTS'
         open(p, 'w').write(s.replace(old, new))
+        if os.path.exists(os.path.join(tmp, 'formal', f'{f[:-3]}_f.sv')) and not prove(f[:-3], tmp)[0]: return True, 'proof'
         for tb in ALL:
             if not simulate(tb, rtl(tmp), os.path.join(tmp, 'test'), limit=90)[0]: return True, tb   # a hang counts
-    return False, 'no testbench noticed'
+    return False, 'no test and no proof noticed'
 
 def cmd_mutate(a):
     return all(pool([(f'caught: {m[3]}', mutant, m) for m in MUTANTS]))

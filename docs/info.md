@@ -1,16 +1,16 @@
 ## How it works
 
-A small programmable engine runs a 32-word program and drives or samples pins with cycle-exact timing, so a new protocol needs a new program, not new hardware. Every instruction takes 1 + delay clocks.
+Two small programmable engines work side by side. Each runs a 32-word program and drives or samples pins with cycle-exact timing, so a new protocol needs a new program, not new hardware. Every instruction takes 1 + delay clocks.
 
 Single bits pass through a configurable Protocol ALU: an 8-entry truth table (line codes such as NRZI and Manchester), a CRC of up to 16 bits with any polynomial (also parity), and a run-length counter that tells the program when a stuffed bit is due.
 
-A host loads the program and the ALU configuration over SPI and exchanges bytes through two 4-byte FIFOs. The instruction set and the register map are in the repository README.
+A host loads the program and the ALU configuration over SPI and exchanges bytes through two 8-byte FIFOs per engine. The instruction set and the register map are in the repository README.
 
 ## How to test
 
-The program is lost at power-down. After reset, over SPI (mode 0, MSB first, 8-bit address and 16-bit data, SCK at most clk / 4):
+The program is lost at power-down. After reset, over SPI (mode 0, MSB first, SCK at most clk / 4):
 
-1. Write the 37 words of a `programs/*.mem` file: words 0-31 to addresses `0x20`-`0x3F`, words 32-34 to `0x08`-`0x0A`, word 35 to `0x06`, word 36 to `0x07`.
+1. Write the 38 words of a `programs/*.mem` file: words 0-31 to addresses `0x20`-`0x3F`, words 32-34 to `0x08`-`0x0A`, word 35 to `0x06`, word 36 to `0x07`, word 37 to `0x0C`.
 2. Write `0x0001` to address `0x05` to start.
 3. Write bytes to address `0x00` to send them. Read received bytes from address `0x01`.
 

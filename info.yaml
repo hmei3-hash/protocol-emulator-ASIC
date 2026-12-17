@@ -8,7 +8,7 @@ project:
   clock_hz:     62500000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 202x155 uM.
-  tiles: "4x2"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
+  tiles: "8x2"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
   top_module:  "tt_um_hmei3_protocol_engine"
@@ -46,8 +46,8 @@ pinout:
   uo[2]: "OUT2"
   uo[3]: "OUT3"
   uo[4]: "OUT4"
-  uo[5]: ""
-  uo[6]: ""
+  uo[5]: "READY0"
+  uo[6]: "READY1"
   uo[7]: "HOST_MISO"
 
   # Bidirectional pins
@@ -56,9 +56,9 @@ pinout:
   uio[2]: "IO2"
   uio[3]: "IO3"
   uio[4]: "IO4"
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[5]: "IO5"
+  uio[6]: "IO6"
+  uio[7]: "IO7"
 
 # Do not change!
 yaml_version: 6

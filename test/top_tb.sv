@@ -22,15 +22,7 @@ module top_tb;
     localparam real THALF = 37.0;                // SCK half period, not a multiple of TCLK
     always #(TCLK/2) clk = ~clk;
 
-    logic [31:0] rx;                             // MISO bits of the last frame
-    task send_bits(input logic [31:0] d, input int n);   // MSB first
-        rx = 0; cs_n = 0; #(THALF);
-        for (int i = n - 1; i >= 0; i--) begin
-            mosi = d[i]; #(THALF); rx = {rx[30:0], uo[7]}; sck = 1; #(THALF); sck = 0;
-        end
-        #(THALF); cs_n = 1; #(4*THALF);
-    endtask
-    task wr(input logic [7:0] a, input logic [15:0] d); send_bits({8'h0, a, d}, 24); endtask
+    `include "host.svh"
 
     task check(input logic ok, input string what);
         if (ok !== 1'b1) begin errors++; $display("FAIL %s", what); end
@@ -45,13 +37,12 @@ module top_tb;
         wr(8'h2A, {3'd7, 5'd0, 3'd0, 5'd0});
     endtask
 
-    // Status: {overflow, full, empty, waiting at pull, run, level[2:0]}
-    logic [7:0] st;
-    task status; send_bits(32'h0, 8); st = rx[7:0]; endtask
+    // TX half of the status: {overflow, full, empty, waiting at pull, run, level[3:0]}
+    logic [8:0] st;
+    task status; hstat; st = {hst[15:11], hst[7:4]}; endtask
 
-    logic [15:0] prog [0:36];
     logic [7:0]  sent [$];
-    task push_tx(input logic [7:0] b); sent.push_back(b); wr(8'h00, {8'h00, b}); endtask
+    task push_tx(input logic [7:0] b); sent.push_back(b); tx(b); endtask
 
     // Line monitor: always on, decodes frames and checks every clock of every bit.
     logic       mon_on = 0;
@@ -121,10 +112,10 @@ module top_tb;
 
         wr(8'h05, 16'h0002);
         send_bits(32'h0020_FFFF >> 4, 20);       // aborted write to word 0
-        wr(8'h60, 16'hFFFF);                     // addresses outside the map
-        wr(8'h80, 16'h00FF); wr(8'h01, 16'h00FF);
-        status; check(st === 8'b0010_0000, "unmapped writes do not reach the TX FIFO");
-        send_bits({8'h21, 16'h2701, 8'hFF}, 32); // valid write (same value) + 8 extra bits
+        wr(8'hA0, 16'hFFFF);                     // addresses outside the map, engine 1
+        wr(8'h80, 16'h00FF); wr(8'h01, 16'h00FF); wr(8'h40, 16'h00FF); wr(8'hC0, 16'h00FF);
+        status; check(st === 9'b00100_0000, "unmapped writes do not reach the TX FIFO");
+        send_bits({8'h21, 16'h2701, 8'hFF}, 32); // valid write (same value) + half a word
         run_rx; check(!timeout && framing && got === 8'hA3, "bad frames leave the program intact");
 
         wr(8'h05, 16'h0002);
@@ -132,39 +123,40 @@ module top_tb;
 
         // --- TX FIFO + PULL / OUT ---
         wr(8'h05, 16'h0002);
-        status; check(st === 8'b0010_0000, "status after soft reset: empty, stopped");
-        $readmemb("../programs/uart_tx.mem", prog);
-        for (int i = 0; i < 7; i++) wr(8'h20 + i[7:0], prog[i]);
+        status; check(st === 9'b00100_0000, "status after soft reset: empty, stopped");
+        $readmemb("../programs/uart_tx.mem", img);
+        load_img;
         mon_on = 1;
         push_tx(8'hC5); push_tx(8'h00); push_tx(8'hFF);
-        status; check(st === 8'b0000_0011, "three bytes queued while stopped");
-        push_tx(8'h3A);
-        status; check(st === 8'b0100_0100, "FIFO full");
-        wr(8'h00, 16'h0077);                     // fifth byte: must be lost, not sent
-        status; check(st === 8'b1100_0100, "extra byte sets overflow");
+        status; check(st === 9'b00000_0011, "three bytes queued while stopped");
+        sent.push_back(8'h3A); sent.push_back(8'h81); sent.push_back(8'h7E); sent.push_back(8'h18); sent.push_back(8'hE7);
+        cs_on; bits_io(8'h00, 8); bits_io(32'h3A817E18, 32); bits_io(8'hE7, 8); cs_off;     // burst
+        status; check(st === 9'b01000_1000, "FIFO full");
+        tx(8'h77);                               // ninth byte: must be lost, not sent
+        status; check(st === 9'b11000_1000, "extra byte sets overflow");
         wr(8'h05, 16'h0001);
-        repeat (400) @(negedge clk);
-        check(n_rx == 4 && n_b2b == 3, "4 queued bytes sent back to back, 80 clocks each");
-        status; check(st === 8'b1011_1000, "drained: engine waits at PULL");
+        repeat (720) @(negedge clk);
+        check(n_rx == 8 && n_b2b == 7, "8 queued bytes sent back to back, 80 clocks each");
+        status; check(st === 9'b10111_0000, "drained: engine waits at PULL");
         check(uo[0] === 1'b1, "line idles high while waiting");
         wr(8'h05, 16'h0003);
-        status; check(st === 8'b0011_1000, "soft reset + run clears overflow and keeps running");
+        status; check(st === 9'b00111_0000, "soft reset + run clears overflow and keeps running");
 
         for (int i = 0; i < 200; i++) begin      // paced by the full flag
             guard = 0;
-            do begin status; guard++; end while (st[6] && guard < 50);
+            do begin status; guard++; end while (st[7] && guard < 50);
             push_tx($urandom);
             if ($urandom % 16 == 0) #(TCLK * ($urandom % 600));   // let it run dry sometimes
         end
         guard = 0;
-        do begin status; guard++; end while (!st[4] && guard < 100);
-        check(n_rx == 204 && sent.size() == 0 && !st[7], "200 random bytes, none lost or repeated");
+        do begin status; guard++; end while (!st[5] && guard < 100);
+        check(n_rx == 208 && sent.size() == 0 && !st[8], "200 random bytes, none lost or repeated");
 
         mon_on = 0;                              // this frame is cut short on purpose
-        wr(8'h00, 16'h0000); wr(8'h00, 16'h0000);
+        tx(8'h00); tx(8'h00);
         check(uo[0] === 1'b0, "a frame is on the line");
         wr(8'h05, 16'h0002);
-        status; check(st === 8'b0010_0000 && uo[0] === 1'b1, "soft reset empties the FIFO mid-frame");
+        status; check(st === 9'b00100_0000 && uo[0] === 1'b1, "soft reset empties the FIFO mid-frame");
 
         rst_n = 0; repeat (5) @(negedge clk); rst_n = 1; repeat (5) @(negedge clk);
         run_rx; check(timeout, "chip reset erases the program (all NOP)");

@@ -1,36 +1,46 @@
-// Proof: the host port acts only on complete frames, and on one thing at a time.
-module host_loader_f (input logic clk, rst, sck_i, mosi_i, cs_n_i, input logic [7:0] status, rx_rdata,
-                      input logic rx_empty, rx_overflow, input logic [2:0] rx_level);
-    logic miso_o, imem_we, tx_push, rx_pop, cfg_ones, run, soft_rst;
-    logic [4:0] imem_waddr; logic [15:0] imem_wdata, cfg_poly, cfg_init, cfg_div, cfg_pins; logic [7:0] tx_wdata, cfg_lut; logic [2:0] cfg_limit;
-    logic f_commit, f_selected, f_sck_rise; logic [4:0] f_nbits;
+// Proof: the host port acts only on complete units, on one thing at a time, and
+// removes a received byte only after the host has seen all of it.
+module host_loader_f (input logic clk, rst, sck_i, mosi_i, cs_n_i, input logic [31:0] status, input logic [15:0] rx_rdata, rx_rnext);
+    logic miso_o; logic [1:0] imem_we, tx_push, rx_pop, run, soft_rst; logic [31:0] cfg_div, cfg_pins, cfg_poly, cfg_init;
+    logic [23:0] cfg_alu; logic [5:0] cfg_ready; logic [4:0] imem_waddr; logic [15:0] imem_wdata, cfg_uio; logic [7:0] tx_wdata;
+    logic [12:0] cfg_owner; logic f_selected, f_sck_rise, f_unit, f_have_addr; logic [4:0] f_nbits; logic [1:0] f_rx_shown; logic [7:0] f_addr;
     host_loader dut (.*);
     logic init = 1'b0;
     always_ff @(posedge clk) init <= 1'b1;
     always_comb if (!init) assume (rst);
-    // independent count of rising SCK edges inside one CS_n low period
-    logic [5:0] edges = 0;
-    logic       acted = 1'b0;
-    wire        act = imem_we | tx_push | rx_pop;
-    always_ff @(posedge clk)
-        if (rst || !f_selected) begin edges <= 0; acted <= 0; end
-        else begin
-            if (f_sck_rise && edges != 40) edges <= edges + 1;
-            if (act) acted <= 1;
-        end
+    // independent count of the bits of the present unit
+    logic [4:0] edges = 0;
+    logic       sck_d = 1'b0;                            // a rising edge cannot follow directly on another
+    wire        done = f_sck_rise && f_selected && edges == 5'd15;
+    always_ff @(posedge clk) begin
+        sck_d <= f_sck_rise;
+        if (rst || !f_selected) edges <= 0;
+        else if (f_sck_rise) edges <= f_nbits == 0 ? 1 : edges + 1;
+    end
+    // a byte may be removed only if it was there when MISO was loaded with it
+    logic [1:0] shown = 0;
+    always_ff @(posedge clk) if (f_sck_rise && f_nbits == 7)
+        for (int e = 0; e < 2; e++) shown[e] <= (f_have_addr && shown[e]) ? status[e*16 +: 4] > 1 : !status[e*16 + 9];
     always_comb if (init) begin
-        assert (imem_we + tx_push + rx_pop <= 1);
-        assert (f_nbits == (edges > 24 ? 24 : edges));
-        if (f_commit) assert (edges >= 24 && !acted);
-        if (act) assert (f_commit);
-        if (acted) assert (edges >= 24);
-        assert (edges <= 40);
+        assert ((rx_pop & ~shown) == 0);
+        assert (!(sck_d && f_sck_rise));
+        assert ($countones({imem_we, tx_push}) <= 1);
+        assert ($countones(rx_pop) <= 1);
+        if (|{imem_we, tx_push}) assert (f_unit);
+        if (|rx_pop) assert (f_sck_rise && f_selected && f_have_addr && f_nbits == 7);
+        if (f_nbits != 0) assert (edges == f_nbits);
+        assert ((f_rx_shown & ~shown) == 0);
+        if (!f_have_addr) assert (f_rx_shown == 0);
+        if (f_have_addr && f_addr == 8'h01) assert (f_rx_shown[0] == shown[0]);
+        if (f_have_addr && f_addr == 8'h41) assert (f_rx_shown[1] == shown[1]);
+        if (f_rx_shown[0]) assert (f_addr == 8'h01);
+        if (f_rx_shown[1]) assert (f_addr == 8'h41);
     end
     always_ff @(posedge clk) if (init && !$past(rst) && !rst) begin
-        if (!$past(f_commit)) assert (run == $past(run) && !soft_rst && cfg_lut == $past(cfg_lut) && cfg_poly == $past(cfg_poly) &&
-                                     cfg_div == $past(cfg_div) && cfg_pins == $past(cfg_pins));
-        if (f_commit) assert ($past(f_nbits) == 23);
+        if (f_unit) assert ($past(f_sck_rise && f_selected && f_have_addr));
+        if (!$past(f_unit)) assert (run == $past(run) && soft_rst == 0 && cfg_div == $past(cfg_div) && cfg_pins == $past(cfg_pins) &&
+                                    cfg_alu == $past(cfg_alu) && cfg_poly == $past(cfg_poly) && cfg_uio == $past(cfg_uio) && cfg_owner == $past(cfg_owner));
         // the program memory stores during the clock-high phase after imem_we
-        if ($past(imem_we)) assert (imem_wdata == $past(imem_wdata) && imem_waddr == $past(imem_waddr));
+        if (|$past(imem_we)) assert (imem_wdata == $past(imem_wdata) && imem_waddr == $past(imem_waddr));
     end
 endmodule

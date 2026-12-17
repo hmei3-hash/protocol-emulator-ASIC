@@ -1,5 +1,5 @@
 # ModelSim script. Run from the test folder: do runlab.do
-# Runs fifo_tb, top_tb, proto_tb and bus_tb (chip pins) without waves, then engine_tb (with waves).
+# Runs fifo_tb, top_tb, proto_tb, bus_tb and duo_tb (chip pins) without waves, then engine_tb (with waves).
 # Each prints PASS or FAILED in the transcript.
 
 # -onfinish stop: stay in ModelSim when a testbench calls $finish.
@@ -22,6 +22,7 @@ vlog -sv "./engine_tb.sv"
 vlog -sv "./top_tb.sv"
 vlog -sv "./proto_tb.sv"
 vlog -sv "./bus_tb.sv"
+vlog -sv "./duo_tb.sv"
 
 vsim -onfinish stop -t 1ps -lib work fifo_tb
 run -all
@@ -36,6 +37,10 @@ run -all
 quit -sim
 
 vsim -onfinish stop -t 1ps -lib work bus_tb
+run -all
+quit -sim
+
+vsim -onfinish stop -t 1ps -lib work duo_tb
 run -all
 quit -sim
 
