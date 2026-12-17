@@ -34,6 +34,7 @@ def check(path):
                                'design__max_cap_violation__count', 'route__drc_errors', 'antenna__violating__nets', 'design__lvs_error__count')}
     extra = {'hold slack (ns)': m.get('timing__hold__ws'), 'setup slack (ns)': slack, 'clock period (ns)': period,
              'flip-flops': m.get('design__instance__count__class:sequential_cell'), 'hold buffers': m.get('design__instance__count__hold_buffer')}
+    # Latches borrow time: slack is 0 while timing is met, so this is then only the target that was met.
     rows, ok = [], True
     for k, v in got.items():
         low = k + '_min' in b; limit = b[k + ('_min' if low else '_max')]
