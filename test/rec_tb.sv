@@ -5,7 +5,8 @@
 // An unknown line is recorded once. The host then plays it again and again to both
 // engines, each time with another guess, and asks which engines are still alive.
 // UART: 6 bit rates x 5 formats x 2 polarities = 60 guesses, the sender is up to 1 %
-// off. Then an SPI and an I2C transfer, recorded and read by the sniffer programs,
+// off. A normal run makes one recording and tries half of the bit rates; +cases=N
+// makes N recordings with everything random and tries all. Then an SPI and an I2C transfer, recorded and read by the sniffer programs,
 // while the UART guess on the other engine has to give up or find nothing.
 // ============================================================================
 module rec_tb;
@@ -72,19 +73,23 @@ module rec_tb;
 
     localparam int RTICK = 16;                   // clocks per recorder tick
     int  play, ediv, best, best_rank, rank, n_alive, n_tried, k;
-    real clk_bit;
+    real clk_bit, err, best_err;
     longint t0;
     logic alive [0:1]; int got_n [0:1];
     logic [7:0] got [$];
-    int order [0:5];                             // pairs of guesses: engine 0, engine 1
+    int n_case, b0;
     task guess_all;                              // best = {baud, format, polarity}
         best = -1; best_rank = -1; n_alive = 0; n_tried = 0; g_p[0] = -1; g_p[1] = -1; t0 = $time;
         for (int pp = 0; pp < 3; pp++) begin     // formats (0,-) (1,2) (3,4)
             load_guess(0, (pp == 0) ? 0 : 2 * pp - 1); load_guess(1, (pp == 0) ? 0 : 2 * pp);
-            for (int b = 0; b < 6; b++) begin
+            for (int b = 0; b < 6; b++) if (n_case > 1 || (b - b0) % 2 == 0) begin
                 clk_bit = 62.5e6 / baud[b] / RTICK;                        // recorder ticks per bit
-                play = (clk_bit > 160) ? 1 : $rtoi(160.0 / clk_bit) + 1;    // enough clocks to hit the bit time
-                ediv = $rtoi(clk_bit * play / 8 + 0.5);
+                // Of some play speeds with at least 160 clocks per bit, the one that hits the bit time best
+                k = (clk_bit > 160) ? 1 : $rtoi(160.0 / clk_bit) + 1; best_err = 1.0;
+                for (int p = k; p < k + 6 && p * clk_bit < 900; p++) begin
+                    err = clk_bit * p / 8; err = err / $rtoi(err + 0.5) - 1.0; if (err < 0) err = -err;
+                    if (err < best_err - 0.001) begin best_err = err; play = p; ediv = $rtoi(clk_bit * p / 8 + 0.5); end
+                end
                 for (int v = 0; v < ((pp == 0) ? 1 : 2); v++) begin
                     for (int e = 0; e < 2; e++) begin
                         heng = e; wr(8'h06, ediv - 1);
@@ -132,7 +137,7 @@ module rec_tb;
         check(same, what);
     endtask
 
-    int seed, burn, n_ok, n_case, b0, f0, v0, dt, ns;
+    int seed, burn, n_ok, v0, f0, dt, ns;
     int dur [$]; logic [15:0] w;
     initial begin
         fname[0] = "8N1"; fname[1] = "8E1"; fname[2] = "8O1"; fname[3] = "7E1"; fname[4] = "7O1"; fname[5] = "none";
@@ -163,7 +168,7 @@ module rec_tb;
         line = 4'hF; #(TCLK * 20);
 
         // --- 2. UART: record once, guess 60 settings ---
-        if (!$value$plusargs("cases=%d", n_case)) n_case = 1;         // one takes about 15 s
+        if (!$value$plusargs("cases=%d", n_case)) n_case = 1;
         n_ok = 0;
         for (int c = 0; c < n_case; c++) begin
             b0 = (n_case == 1) ? 5 : $urandom % 6; f0 = (n_case == 1) ? 1 + seed % 4 : c % 5; v0 = $urandom % 2;

@@ -257,7 +257,7 @@ module engine_tb;
                 if (w[15:13] == 5 && $urandom % 2) w[7:0] = 32 + ($urandom % 3);      // PUSH
                 if (w[15:13] == 5 && $urandom % 8 == 0) w[7:0] = 64;                  // INIT
                 if (w[15:13] == 2 && $urandom % 2) w[4:0] = $urandom % 5;             // WAIT
-                if (w[15:13] == 6) begin if ($urandom % 4) w[15:13] = 0; else begin w[7] = 0; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // few CHECKs: they halt
+                if (w[15:13] == 6) begin if (p % 3) w[15:13] = 0; else begin w[7] = 0; if ($urandom % 3 == 0) w[6:5] = 2; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // in every third program: a CHECK halts
                 if (w[15:13] < 3 && $urandom % 4 != 0) w[7:6] = 0;
                 if ($urandom % 2) w[12:10] = 0;
                 if ($urandom % 4 != 0) w[12:9] = 0;
@@ -284,7 +284,7 @@ module engine_tb;
             errors++; $display("FAIL jump condition or ALU source %0d never used", i);
         end
         if (n_chk[0] == 0 || n_chk[1] == 0 || n_chk[2] == 0 || n_chk[3] == 0 || n_chk_ok == 0 || n_side == 0 || n_div == 0 || n_wait == 0 || n_in == 0 || n_push == 0 || n_rlost == 0 || n_stall == 0 || n_pull == 0 || n_out_pins == 0 || n_out_x == 0 || n_lost == 0) begin
-            errors++; $display("FAIL a corner case was never reached");
+            errors++; $display("FAIL a corner case was never reached: check %0d %0d %0d %0d ok %0d side %0d div %0d wait %0d in %0d push %0d rlost %0d stall %0d pull %0d out %0d %0d lost %0d", n_chk[0], n_chk[1], n_chk[2], n_chk[3], n_chk_ok, n_side, n_div, n_wait, n_in, n_push, n_rlost, n_stall, n_pull, n_out_pins, n_out_x, n_lost);
         end
         if (errors == 0) $display("PASS engine_tb: %0d cycles compared, %0d pulls, %0d stalled cycles, %0d outs, %0d in, %0d pushes, %0d wait cycles",
                                   checks, n_pull, n_stall, n_out_pins + n_out_x + n_alu[0], n_in, n_push, n_wait);

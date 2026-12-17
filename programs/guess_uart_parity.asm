@@ -6,16 +6,16 @@ start:  wait 0, 0
         init
         in 0 drop
         set x, 7             ; 6 for 7 data bits
-        check 0  [1]
+        check 0
+        check same, 0 [4]
+bitl:   in 0 track [2]
         check same, 0 [3]
-bitl:   in 0 track [3]
-        check same, 0 [2]
         jmp x--, bitl
         in 0 track drop      ; parity bit
-        check crc [2]
-        check same, 0 [3]
+        check crc [1]
+        check same, 0 [4]
         in 0 drop            ; stop bit
         check 1
-        push [1]
+        push
         check same, 0
         jmp start
