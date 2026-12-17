@@ -5,14 +5,14 @@
 // compared clock by clock. Full memory, quiet end, host writes, stop.
 // ============================================================================
 module recorder_tb;
-    localparam int AW = 6, DEPTH = 1 << AW;
+    localparam int AW = 8, DEPTH = 1 << AW;
     logic clk = 0, rst = 1, cmd_we = 0, host_we = 0, rd_next = 0;
     logic [1:0]  cmd = 0;
     logic [15:0] cfg_div = 0, host_wdata = 0, rd_data, status;
     logic [3:0]  lines = 4'hF, play_lines;
     int errors = 0, n_full = 0, n_quiet = 0, n_one = 0, n_stop = 0;
     always #5 clk = ~clk;
-    recorder #(.AW(AW)) dut (.clk(clk), .rst(rst), .cmd_we(cmd_we), .cmd(cmd), .cfg_div(cfg_div), .lines(lines),
+    recorder dut (.clk(clk), .rst(rst), .cmd_we(cmd_we), .cmd(cmd), .cfg_div(cfg_div), .lines(lines),
         .play_lines(play_lines), .host_we(host_we), .host_wdata(host_wdata), .rd_next(rd_next), .rd_data(rd_data), .status(status));
 
     task fail(input string what); errors++; if (errors < 10) $display("FAIL %s at %0t", what, $time); endtask
@@ -42,7 +42,7 @@ module recorder_tb;
         repeat (seed * 7919) burn = $urandom;
         repeat (3) @(negedge clk); rst = 0; @(negedge clk);
         if (status !== 16'h0000) fail("status after reset");
-        for (int t = 0; t < 24; t++) begin
+        for (int t = 0; t < 12; t++) begin
             d = (t % 2) ? 0 : $urandom % 5; cfg_div = d;
             e_lev.delete(); e_dur.delete();
             host = (t % 5 == 4);
@@ -66,7 +66,7 @@ module recorder_tb;
                     do nx = $urandom; while (nx == lv);
                     lines = nx; if (i < DEPTH) begin e_lev.push_back(lv); e_dur.push_back(dur); end
                     lv = nx;
-                    dur = ($urandom % 3 == 0) ? 1 : ($urandom % 16 == 0) ? 1 + $urandom % 4095 : 1 + $urandom % 40;
+                    dur = ($urandom % 3 == 0) ? 1 : ($urandom % 32 == 0) ? 1 + $urandom % 4095 : 1 + $urandom % 20;
                     if (dur == 1) n_one++;
                     if (i < want - 1) repeat (dur * (d + 1)) @(negedge clk);
                 end

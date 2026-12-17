@@ -92,7 +92,7 @@ module tt_um_hmei3_protocol_engine (
     );
 
     // Records inputs 0..3 of engine 0. Any engine can listen to the playback.
-    recorder #(.AW(6)) u_rec (
+    recorder u_rec (
         .clk        (clk),
         .rst        (rst),
         .cmd_we     (rec_cmd_we),

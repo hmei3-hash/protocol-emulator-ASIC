@@ -17,6 +17,7 @@ MODULES = [TOP, 'engine', 'protocol_alu', 'delay_counter', 'fifo', 'host_loader'
 PARTS = {'u_host': ('host_loader', '#5fb3ff')}
 for _e in (0, 1):
     _p = f'eng[{_e}].u_engine'
+    PARTS |= {'u_rec': ('recorder', '#9fd356')}
     PARTS |= {_p: (f'engine {_e}', '#e6e3da'), _p + '.u_alu': ('protocol_alu', '#ff8a5c'), _p + '.u_dly': ('delay_counter', '#c59bff'),
               _p + '.u_txf': ('TX FIFO', '#7ddc8a'), _p + '.u_rxf': ('RX FIFO', '#f2d04b'),
               _p + '.u_ctrl': ('control', '#ff7fb8'), _p + '.u_imem': ('instructmem', '#4fd6cf')}
@@ -50,7 +51,7 @@ document.querySelectorAll('button').forEach(b=>b.onclick=()=>+b.dataset.z?zoom(+
 def main(out):
     netlistsvg = shutil.which('netlistsvg') or sys.exit('netlistsvg not found: npm install -g netlistsvg')
     os.makedirs(out, exist_ok=True)
-    src = ' '.join(os.path.relpath(f, ROOT).replace(os.sep, '/') for f in sorted(glob.glob(os.path.join(ROOT, 'src', '*.sv'))))
+    src = ' '.join(os.path.relpath(f, ROOT).replace(os.sep, '/') for f in sorted([*glob.glob(os.path.join(ROOT, 'src', '*.sv')), os.path.join(ROOT, 'src', 'sram_bb.v')]))
     page = []
     for m in MODULES:
         js = os.path.join(out, m + '.json')

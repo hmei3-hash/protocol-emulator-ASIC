@@ -14,9 +14,7 @@
 // start a new recording, play and read keep it.
 // Host access while stopped: rd_next steps to the next entry, host_we appends one.
 // ============================================================================
-module recorder #(
-    parameter int AW = 6                  // 2**AW entries
-) (
+module recorder (
     input  logic        clk,
     input  logic        rst,
     input  logic        cmd_we,           // command write: cmd takes effect
@@ -30,9 +28,11 @@ module recorder #(
     output logic [15:0] rd_data,          // entry at the read position, 0 after the last one
     output logic [15:0] status            // {recording, playing, waiting for a change, 0, entries[11:0]}
 `ifdef FORMAL
-    , output logic [AW:0] f_pos
+    , output logic [8:0] f_pos
 `endif
 );
+    localparam int AW = 8;                // 2**AW entries, fixed by the SRAM macro
+
     logic          rec, play, armed, tick, full, put;
     logic [AW:0]   pos, len, pos_next;    // one bit more than the address
     logic [11:0]   cnt;
@@ -57,8 +57,14 @@ module recorder #(
     assign step      = mem_we | take | (rd_next & ~rec & ~play & (pos != len));
     assign pos_next  = pos + {{AW{1'b0}}, step};
 
-    trace_mem #(.AW(AW)) u_mem (
+    // The memory works only when it has to: to write, and to read after the position or
+    // the contents have changed.
+    logic stale;
+    always_ff @(posedge clk) stale <= rst | cmd_we | mem_we;
+
+    trace_mem u_mem (
         .clk   (clk),
+        .en    (~rst & (mem_we | step | stale)),
         .we    (mem_we),
         .addr  (mem_we ? pos[AW-1:0] : pos_next[AW-1:0]),
         .wdata (mem_wdata),

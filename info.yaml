@@ -22,6 +22,7 @@ project:
     - "engine.sv"
     - "recorder.sv"
     - "trace_mem.sv"
+    - "sram_bb.v"
     - "protocol_alu.sv"
     - "control.sv"
     - "fifo.sv"

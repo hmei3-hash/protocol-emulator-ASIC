@@ -60,7 +60,7 @@ def estimate(rev):
         else:
             tar = subprocess.run(['git', 'archive', rev, 'src'], cwd=ROOT, capture_output=True, check=True).stdout
             subprocess.run(['tar', 'x', '-C', tmp], input=tar, check=True); src = os.path.join(tmp, 'src')
-        files = ' '.join(os.path.join(src, f) for f in sorted(os.listdir(src)) if f.endswith('.sv'))
+        files = ' '.join(os.path.join(src, f) for f in sorted(os.listdir(src)) if f.endswith('.sv') or f == 'sram_bb.v')
         lib = library()
         open(f'{tmp}/latch.v', 'w').write(''.join(
             f"module \\$_DLATCH_{p}_ (input E, D, output Q); sg13cmos5l_{c} _TECHMAP_REPLACE_ (.D(D), .{g}(E), .Q(Q){x}); endmodule\n"
@@ -68,7 +68,7 @@ def estimate(rev):
         log = sh(['yosys', '-p', f'read_verilog -sv {files}; synth -flatten -top {TOP}; tee -o {tmp}/g.txt stat; '
                   f'dfflibmap -liberty {lib}; techmap -map {tmp}/latch.v; abc -liberty {lib} -script +strash;dch,-f;map,-B,0.9;topo;buffer,-c;upsize,-D,20000;dnsize,-D,20000;stime,-p; opt_clean; tee -o {tmp}/s.txt stat -liberty {lib}'])
         stat = open(f'{tmp}/s.txt').read()
-        area = float(re.search(r'Chip area for (?:top )?module.*?: ([\d.]+)', stat)[1])
+        area = float(re.search(r'Chip area for (?:top )?module.*?: ([\d.]+)', stat)[1]) + 236.8 * 118.78 * ('sram_bb.v' in files)   # the macro
         ff = sum(int(n) for n in re.findall(r'sg13cmos5l_s?dfr\w+\s+(\d+)', stat) or [0]) or sum(int(a) for a in re.findall(r'(\d+)\s+[\d.]+\s+sg13cmos5l_s?dfr', stat))
         latch = sum(int(n) for n in re.findall(r'sg13cmos5l_dl\w+\s+(\d+)', stat) or [0])
         d = re.findall(r'Delay\s*=\s*([\d.]+)\s*ps', log)

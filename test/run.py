@@ -20,7 +20,7 @@ TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
 CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb', 'rec_tb']                     # use the chip pins only
-LATCHES = 2176                # intended ones; any other is a coding mistake
+LATCHES = 1088                # intended ones; any other is a coding mistake
 ALL = ['fifo_tb', 'engine_tb', 'recorder_tb'] + CHIP
 
 def sh(cmd, cwd=TEST, timeout=1500):
@@ -30,11 +30,13 @@ def sh(cmd, cwd=TEST, timeout=1500):
 def rtl(root=ROOT):
     return sorted(glob.glob(os.path.join(root, 'src', '*.sv')))
 
+SRAM = ['sram_model/RM_IHPSG13_1P_256x16_c2_bm_bist.v', 'sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v']   # below test/
+
 def simulate(tb, design, cwd=TEST, seed=0, defines=(), limit=900):
     """Returns (passed, log). A crash, a hang or a missing PASS line is a failure."""
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, 'sim.vvp')
-        code, log = sh(['iverilog', '-g2012', '-s', tb, '-o', out, *defines, *design, f'{tb}.sv'], cwd)
+        code, log = sh(['iverilog', '-g2012', '-DSIM', '-DFUNCTIONAL', '-s', tb, '-o', out, *defines, *design, *SRAM, f'{tb}.sv'], cwd)
         if code: return False, log
         try: code, log = sh(['vvp', out, f'+seed={seed}'], cwd, limit)
         except subprocess.TimeoutExpired: return False, f'no end after {limit} s'
@@ -72,7 +74,7 @@ def cmd_asm(a):
     return ok
 
 def cmd_lint(a):
-    code, log = sh(['verilator', '--lint-only', '-Wall', '-Wno-DECLFILENAME', '-Wno-TIMESCALEMOD', '--top-module', TOP, *rtl()])
+    code, log = sh(['verilator', '--lint-only', '-Wall', '-Wno-DECLFILENAME', '-Wno-TIMESCALEMOD', '--top-module', TOP, os.path.join(ROOT, 'src', 'sram_bb.v'), *rtl()])
     return report('verilator lint', code == 0, log)
 
 def cmd_rules(a):
@@ -85,7 +87,7 @@ def cmd_rules(a):
     rule('no return statement in RTL (Yosys 0.33 rejects it)', [f for f, s in code.items() if re.search(r'\breturn\b', s)])
     rule('no packed multi-dimensional signals in RTL (Yosys 0.33 rejects them)', [f for f, s in code.items() if re.search(r'logic\s*\[[^\]]*\]\s*\[', s)])
     rule('no initial block or delay in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d', s)])
-    rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv', 'trace_mem.sv'}])
+    rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv'}])
     rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() not in ('posedge clk', 'posedge gclk')])
     benches = {t: open(os.path.join(TEST, t + '.sv'), encoding='utf-8').read() for t in ALL}
     rule('no push_back of a 32-bit $urandom into a byte queue (crashes Icarus 12)', [t for t, s in benches.items() if 'push_back($urandom' in s])
@@ -145,7 +147,7 @@ def cmd_netlist(a):
     with tempfile.TemporaryDirectory(dir=TEST) as tmp:
         net = os.path.join(tmp, 'net.v')
         files = ' '.join(os.path.relpath(f, ROOT) for f in rtl())
-        code, log = sh(['yosys', '-p', f'read_verilog -sv {files}; synth -flatten -top {TOP}; check -assert; '
+        code, log = sh(['yosys', '-p', f'read_verilog -sv src/sram_bb.v {files}; synth -flatten -top {TOP}; check -assert; '
                         f'select -assert-count {LATCHES} t:$_DLATCH*; stat; write_verilog -noattr {os.path.relpath(net, ROOT)}'], ROOT)
         if not report(f'yosys synthesis, exactly the {LATCHES} intended latches', code == 0, log): return False
         print('\n'.join(l for l in log[log.rfind('Printing statistics'):].splitlines() if re.search(r'cells|DFF', l)))
@@ -156,7 +158,7 @@ def cmd_gl(a):
     lib = os.path.join(os.environ['PDK_ROOT'], os.environ['PDK'], 'libs.ref')
     cell = os.environ['PDK'].removeprefix('ihp-')
     cells = [f for pat in (f'{cell}_udp.v', f'{cell}_stdcell.v') for f in glob.glob(os.path.join(lib, f'{cell}_stdcell', 'verilog', pat))]
-    res = [(tb, *simulate(tb, [*cells, 'gate_level_netlist.v'], defines=['-DGL_TEST', '-DFUNCTIONAL', '-DSIM'])) for tb in CHIP]
+    res = [(tb, *simulate(tb, [*cells, 'gate_level_netlist.v'], defines=['-DGL_TEST'])) for tb in CHIP]
     with open(os.path.join(TEST, 'results.xml'), 'w') as f:
         f.write('<testsuites><testsuite name="gate_level">')
         for tb, ok, _ in res: f.write(f'<testcase name="{tb}" classname="gl">{"" if ok else "<failure/>"}</testcase>')
@@ -207,7 +209,7 @@ MUTANTS = [
     ('recorder.sv', '(cnt[11:1] == \'0) & (pos', '(cnt == \'0) & (pos', 'played time one tick too long'),
     ('recorder.sv', "(pos != len) ? rdata : 16'h0000", 'rdata', 'shows entries that do not exist'),
     ('recorder.sv', 'if (cmd == 2\'d1) len <= \'0;', 'len <= \'0;', 'playing erases the recording'),
-    ('trace_mem.sv', 'mem[i] = wdata_q', 'mem[i] = wdata', 'data not held while the latches are open'),
+    ('recorder.sv', '(mem_we | step | stale)', '(mem_we | step)', 'first entry never read'),
     (T, 'cfg_pins[e*16+6] ? play_lines', "1'b0 ? play_lines", 'engines never hear the recorder'),
     (T, ' ^ cfg_pins[e*16+8 +: 5]', '', 'input inversion does nothing'),
     (H, "rec_cmd_we & shreg[2] & cfg_pins[e*16+6]", "rec_cmd_we & cfg_pins[e*16+6]", 'every recorder command restarts the engines'),
