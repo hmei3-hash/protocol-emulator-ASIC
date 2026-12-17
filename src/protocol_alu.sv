@@ -48,7 +48,6 @@ module protocol_alu (
 `ifdef FORMAL
     output logic [15:0] f_crc,
     output logic [2:0]  f_run_len,
-    output logic        f_last_level,
 `endif
     output logic        crc_nz
 );
@@ -60,7 +59,6 @@ module protocol_alu (
 `ifdef FORMAL
     assign f_crc     = crc;
     assign f_run_len = run_len;
-    assign f_last_level = last_level;
 `endif
 
     always_comb begin

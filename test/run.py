@@ -193,7 +193,7 @@ MUTANTS = [
     (H, 'unit & ~uaddr[7]', 'unit', 'addresses above 0x7F are not ignored'),
     (H, "mine & (reg_a == 6'h00)", "act & (reg_a == 6'h00)", 'TX bytes go to both engines'),
     (H, '(mine | (act & shreg[2]))', 'mine', 'common start does nothing'),
-    (H, 'is_byte ? addr : {','~is_byte ? addr : {', 'word address does not count up'),
+    (H, '(is_byte | addr[5:1]','(~is_byte | addr[5:1]', 'word address does not count up'),
     (H, '            if (!selected) begin\n                nbits', "            if (1'b0) begin\n                nbits", 'aborted transfer not discarded'),
     (T, '(tx_level <= 4\'d4)', '(tx_level <= 4\'d5)', 'ready with room for only 3 bytes'),
     (T, '(rx_level >= 4\'d4)', '(rx_level >= 4\'d3)', 'ready with only 3 received bytes'),

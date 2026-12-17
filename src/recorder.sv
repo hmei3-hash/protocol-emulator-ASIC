@@ -29,6 +29,9 @@ module recorder #(
     input  logic        rd_next,
     output logic [15:0] rd_data,          // entry at the read position, 0 after the last one
     output logic [15:0] status            // {recording, playing, waiting for a change, 0, entries[11:0]}
+`ifdef FORMAL
+    , output logic [AW:0] f_pos
+`endif
 );
     logic          rec, play, armed, tick, full, put;
     logic [AW:0]   pos, len, pos_next;    // one bit more than the address
@@ -100,6 +103,9 @@ module recorder #(
         end
     end
 
+`ifdef FORMAL
+    assign f_pos = pos;
+`endif
     assign play_lines = cur;
     assign rd_data    = (pos != len) ? rdata : 16'h0000;
     assign status     = {rec, play, armed, 1'b0, 12'(len)};

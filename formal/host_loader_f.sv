@@ -1,6 +1,7 @@
 // Proof: the host port acts only on complete units, on one thing at a time, and
 // removes a received byte only after the host has seen all of it.
-module host_loader_f (input logic clk, rst, sck_i, mosi_i, cs_n_i, input logic [31:0] status, input logic [15:0] rx_rdata, rx_rnext);
+module host_loader_f (input logic clk, rst, sck_i, mosi_i, cs_n_i, input logic [31:0] status, input logic [15:0] rx_rdata, rx_rnext, rec_data, rec_status);
+    logic [15:0] cfg_rdiv, rec_wdata; logic rec_cmd_we, rec_we, rec_next; logic [1:0] rec_cmd;
     logic miso_o; logic [1:0] imem_we, tx_push, rx_pop, run, soft_rst; logic [31:0] cfg_div, cfg_pins, cfg_poly, cfg_init;
     logic [23:0] cfg_alu; logic [5:0] cfg_ready; logic [4:0] imem_waddr; logic [15:0] imem_wdata, cfg_uio; logic [7:0] tx_wdata;
     logic [12:0] cfg_owner; logic f_selected, f_sck_rise, f_unit, f_have_addr; logic [4:0] f_nbits; logic [1:0] f_rx_shown; logic [7:0] f_addr;
@@ -24,9 +25,9 @@ module host_loader_f (input logic clk, rst, sck_i, mosi_i, cs_n_i, input logic [
     always_comb if (init) begin
         assert ((rx_pop & ~shown) == 0);
         assert (!(sck_d && f_sck_rise));
-        assert ($countones({imem_we, tx_push}) <= 1);
-        assert ($countones(rx_pop) <= 1);
-        if (|{imem_we, tx_push}) assert (f_unit);
+        assert ($countones({imem_we, tx_push, rec_we, rec_cmd_we}) <= 1);
+        assert ($countones({rx_pop, rec_next}) <= 1);
+        if (|{imem_we, tx_push, rec_we, rec_cmd_we}) assert (f_unit);
         if (|rx_pop) assert (f_sck_rise && f_selected && f_have_addr && f_nbits == 7);
         if (f_nbits != 0) assert (edges == f_nbits);
         assert ((f_rx_shown & ~shown) == 0);
