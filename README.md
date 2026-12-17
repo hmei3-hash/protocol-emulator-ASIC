@@ -6,7 +6,7 @@ A reprogrammable protocol emulator chip for Jane Street's [protocol emulator ASI
 
 Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protocols like UART, SPI and I2C, so new protocols need new software, not new silicon. A small configurable **Protocol ALU** sits between the shift registers and the pins and does what plain bit-banging cannot: CRCs, parity, bit stuffing and line codes.
 
-**Record once, guess many.** The chip records an unknown line with clock accuracy and plays it back to its engines as often as the host likes. Each time they run another guess, and a program that meets something impossible in its protocol halts itself. 60 UART settings (bit rate, parity, data bits, polarity) take 8 to 25 ms.
+**Record once, guess many.** The chip records an unknown line with clock accuracy and plays it back to its engines as often as the host likes. Each time they run another guess, and a program that meets something impossible in its protocol halts itself. 60 UART settings (bit rate, parity, data bits, polarity) take 15 ms for a 115200 baud recording and about 80 ms for 9600 baud. In simulation, 29 of 29 random recordings of 8 text bytes, with the sender up to 1 % off, were identified correctly.
 
 **Status:** two independent engines and a recorder. Working in RTL and post-synthesis simulation: UART 8N1 and 8E1, full duplex without gaps, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; SPI and I2C at the same time; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
 
