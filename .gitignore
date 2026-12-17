@@ -4,3 +4,15 @@ work/
 transcript
 *.vstf
 modelsim.ini
+
+# Simulation and Tiny Tapeout outputs
+*.vvp
+*.vcd
+*.fst
+__pycache__/
+runs/
+tt_submission/
+src/user_config.json
+src/config_merged.json
+test/results.xml
+test/gate_level_netlist.v

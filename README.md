@@ -1,14 +1,75 @@
 # protocol-emulator-ASIC
 
+![test](../../actions/workflows/test.yaml/badge.svg) ![gds](../../actions/workflows/gds.yaml/badge.svg) ![docs](../../actions/workflows/docs.yaml/badge.svg)
+
 A reprogrammable protocol emulator chip for Jane Street's [protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/), targeting IHP 130nm via Tiny Tapeout.
 
-Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protocols like UART, SPI and I2C, so new protocols need new software, not new silicon.
+Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protocols like UART, SPI and I2C, so new protocols need new software, not new silicon. A small configurable **Protocol ALU** sits between the shift registers and the pins and does what plain bit-banging cannot: CRCs, parity, bit stuffing and line codes.
 
-**Status:** Phase 0 — single engine with `SET`, `JMP` (incl. `X--` loops) and per-instruction delay; sends UART bytes in simulation.
+**Status:** one engine, transmit and receive (one direction at a time). Working in RTL and post-synthesis (generic gates) simulation: UART 8N1 and 8E1 both ways, Manchester transmit, and packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN. No SPI, I2C, bidirectional pins or GDS yet.
 
 ## Files
-- `engine.sv` — top level (PC, X, delay, pin register)
-- `control.sv` — instruction decoder
-- `delay_counter.sv` — per-instruction delay
-- `instructmem.sv` — 32 x 16-bit program ROM (sim only)
-- `program.mem` — test program: UART 0x55
+`src/`
+- `tt_um_hmei3_protocol_engine.sv`: Tiny Tapeout top level
+- `host_loader.sv`: SPI target for program, configuration, data and status
+- `engine.sv`: engine (PC, X, Y, shift registers, delay, pins)
+- `protocol_alu.sv`: Protocol ALU (LUT, CRC, run counter)
+- `control.sv`: instruction decoder
+- `fifo.sv`, `delay_counter.sv`, `instructmem.sv`: FIFO, per-instruction delay, 32 x 16-bit program memory
+
+`asm.py`: assembler. `programs/`: protocol programs (`.asm`) and their assembled images (`.mem`)
+
+`test/`
+- `fifo_tb.sv`: random push / pop compared with a queue
+- `engine_tb.sv`: random programs compared with a reference model every cycle
+- `top_tb.sv`: chip-level test, loading and UART transmit
+- `proto_tb.sv`: chip-level test of every protocol program
+- `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
+
+## Tests
+Every push runs, in GitHub Actions: all testbenches with fixed and new random data, the assembler checks, lint, the chip tests on the synthesized netlist, and a set of injected bugs that the tests must catch. Changes to the design also build the GDS, run the Tiny Tapeout precheck, and repeat the chip tests on the final gate-level netlist.
+
+Locally, with Icarus Verilog 12 or later:
+
+```
+python test/run.py sim
+python test/run.py --help
+```
+
+ModelSim, from the `test` folder: `do runlab.do`
+
+Assemble: `python asm.py programs/usb_tx.asm`
+
+## Instructions
+`[15:13] opcode | [12:8] delay | [7:5] sub | [4:0] data`. Each takes 1 + delay clocks. Undefined encodings do nothing. The exact encoding is at the top of `src/control.sv`.
+
+| Instruction | Effect |
+|---|---|
+| `set pins\|x\|y, v` | load a constant |
+| `wait 0\|1, pin` | wait until an input pin has this level |
+| `in pin [lut] [track] [inv] [drop\|skip]` | sample one bit into the input shift register |
+| `out pins\|x\|y, n` | n bits from the output shift register, LSB first |
+| `out bit\|crc\|~crc\|stuff [lut] [track]` | one bit through the Protocol ALU to pin 0 |
+| `out half` | second half of a bit, from the LUT |
+| `pull [rev]` | next TX byte, waits while there is none |
+| `push [rev\|x]` | received byte (or X) to the RX FIFO, never waits |
+| `init` | CRC start value, run counter and line state |
+| `jmp [x--\|y--\|bit\|stuff\|crc\|txempty,] a` | jump: X or Y not 0, last bit 1, stuff bit due, CRC not 0, TX FIFO empty |
+
+`lut` sends the bit through the 8-entry truth table, `track` feeds it to the CRC and the run counter. `drop` keeps a bit out of the received byte, `skip` also out of the CRC.
+
+## Host SPI
+Mode 0, MSB first, 24 bits per frame: 8-bit address, 16-bit data. SCK at most clk / 4.
+
+| Address | Meaning |
+|---|---|
+| `0x00` | push data[7:0] into the TX FIFO |
+| `0x01` | remove the RX byte returned in this frame |
+| `0x05` | control: bit 0 run, bit 1 engine soft reset (pulse, also empties both FIFOs) |
+| `0x08` | ALU: [7:0] LUT, [10:8] stuffing limit, [11] count only 1s |
+| `0x09`, `0x0A` | ALU: CRC polynomial, CRC start value (both left-aligned) |
+| `0x20`-`0x3F` | program word 0-31 |
+
+MISO returns, in every frame, 8 status bits `{TX overflow, TX full, TX empty, waiting at pull, run, TX level[2:0]}` and then 16 bits `{RX valid, RX overflow, 000, RX level[2:0], RX byte}`.
+
+Known limit: one frame moves one byte, about 100 clocks at the fastest SCK, so a UART at 8 clocks per bit can outrun the host on long back-to-back transfers.
