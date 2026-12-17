@@ -43,7 +43,8 @@ def land():
     if sh('git', 'merge-base', 'HEAD', 'origin/main') != sh('git', 'rev-parse', 'origin/main'): sys.exit('rebase on origin/main first, then verify again')
     changed = sh('git', 'diff', '--name-only', 'origin/main', 'HEAD').splitlines()
     need = {'test'} | ({'gds'} if any(DESIGN.match(f) for f in changed) else set())
-    sh('git', 'push', '-q', '-u', '--force-with-lease', 'origin', branch)
+    there = sh('git', 'ls-remote', 'origin', f'refs/heads/{branch}').split()[:1]         # works without a tracking branch
+    sh('git', 'push', '-q', '-u', f'--force-with-lease={branch}:{there[0] if there else ""}', 'origin', branch)
     print(f'{branch} {sha[:7]}: waiting for {", ".join(sorted(need))}', flush=True)
     begin, asked = time.time(), set()
     end = begin + 75 * 60
