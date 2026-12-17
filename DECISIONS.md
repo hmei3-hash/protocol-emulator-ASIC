@@ -6,9 +6,10 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 - **License.** The competition wants an open-source design. Proposal: Apache-2.0, as in the Tiny Tapeout template.
 
 ## Made
+- **2026-12-17 Memories.** Program memory: latches with one clock gate per word. GDS at 50 MHz against flip-flops: cells 100552 -> 72545 um2 (-28 %), slowest corner 95.2 -> 95.1 MHz, reported power 3.08 -> 3.02 mW, no violations. Cost: latches need care in timing (borrowing) and are allowed only in `instructmem.sv` and `clock_gate.sv`. SRAM (IHP macro) is reserved for recording a line: a 256x16 macro is larger than the whole program memory, but denser from about 1000 bits on. DRAM: not available in this process.
 - **2026-12-17 Autonomy.** Agents own the loop in `AGENTS.md`. `main` only receives commits with green CI.
 - **2026-12-17 PPA limits** (initial, from the first GDS): at least 60 MHz in the slowest corner (measured 95), at most 115000 um2 of cells, 60 % utilization (38.7), 5 mW (3.1). They protect against drift, they are not goals.
 - **2026-12-17 Protocol ALU** small and configurable: LUT, 16-bit CRC, run counter. CRC-32 stays in the host.
 - **2026-12-17 Bit stuffing in software.** The ALU raises a flag and the program inserts the bit, so the engine needs no stall logic.
-- **2026-11-22 Program memory** is a writable register file of 32 x 16 bits.
+- **2026-11-22 Program memory** is writable, 32 x 16 bits, one per engine.
 - **2026-11 Architecture.** PIO-style, single-cycle, cycle-exact engine. Every instruction takes 1 + delay clocks.

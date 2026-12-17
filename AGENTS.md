@@ -36,4 +36,5 @@ Fixing is half the work. Put the lesson where a machine enforces it:
 - Simulate with Icarus or ModelSim. Verilator 5.020 misses updates after `bus[variable] = value` in a testbench, so it is used for lint only.
 - Yosys differs between versions (0.33 locally, newer in CI). Run netlist tests on both if a result looks strange.
 - `ppa.py estimate` ranks designs. Only the `gds` workflow gives numbers to quote. Find them with `gh run view <id> --log | grep PPA_JSON`.
+- Latch endpoints show exactly 0 setup slack. The resizer margins in `src/config.json` must stay 0, or timing repair never ends. `fmax_mhz` is then the target that was met, not the limit.
 - Never commit UW coursework code. Record AI use honestly: the write-up must describe it.

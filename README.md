@@ -17,7 +17,7 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `engine.sv`: engine (PC, X, Y, shift registers, delay, pins)
 - `protocol_alu.sv`: Protocol ALU (LUT, CRC, run counter)
 - `control.sv`: instruction decoder
-- `fifo.sv`, `delay_counter.sv`, `instructmem.sv`: FIFO, per-instruction delay, 32 x 16-bit program memory
+- `fifo.sv`, `delay_counter.sv`, `instructmem.sv`: FIFO, per-instruction delay, 32 x 16-bit program memory (latches, `clock_gate.sv`)
 
 `asm.py`: assembler. `programs/`: protocol programs (`.asm`) and their assembled images (`.mem`)
 
