@@ -38,11 +38,12 @@ module proto_tb;
     task wr(input logic [7:0] a, input logic [15:0] d); send_bits({8'h0, a, d}, 24); endtask
     task rd; wr(8'h01, 16'h0000); endtask        // result in rx[15:0]
 
-    logic [15:0] img [0:34];
+    logic [15:0] img [0:36];
     task start_prog;                             // img is already read
         wr(8'h05, 16'h0002);
         for (int i = 0; i < 32; i++) wr(8'h20 + i[7:0], img[i]);
         for (int i = 0; i < 3; i++)  wr(8'h08 + i[7:0], img[32 + i]);
+        wr(8'h06, img[35]); wr(8'h07, img[36]);
     endtask
 
     logic [7:0] got [$];

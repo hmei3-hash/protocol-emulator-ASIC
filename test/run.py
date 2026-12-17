@@ -19,7 +19,7 @@ import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys
 TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
-CHIP = ['top_tb', 'proto_tb']                     # use the chip pins only
+CHIP = ['top_tb', 'proto_tb', 'bus_tb']                     # use the chip pins only
 LATCHES = 544                 # intended ones; any other is a coding mistake
 ALL = ['fifo_tb', 'engine_tb'] + CHIP
 
@@ -30,14 +30,14 @@ def sh(cmd, cwd=TEST, timeout=1500):
 def rtl(root=ROOT):
     return sorted(glob.glob(os.path.join(root, 'src', '*.sv')))
 
-def simulate(tb, design, cwd=TEST, seed=0, defines=()):
+def simulate(tb, design, cwd=TEST, seed=0, defines=(), limit=900):
     """Returns (passed, log). A crash, a hang or a missing PASS line is a failure."""
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, 'sim.vvp')
         code, log = sh(['iverilog', '-g2012', '-s', tb, '-o', out, *defines, *design, f'{tb}.sv'], cwd)
         if code: return False, log
-        try: code, log = sh(['vvp', out, f'+seed={seed}'], cwd)
-        except subprocess.TimeoutExpired: return False, 'timeout'
+        try: code, log = sh(['vvp', out, f'+seed={seed}'], cwd, limit)
+        except subprocess.TimeoutExpired: return False, f'no end after {limit} s'
     return code == 0 and bool(re.search(rf'^PASS {tb}', log, re.M)) and 'FAIL' not in log, log
 
 RESULTS = []                                      # (check, ok) for the evidence report
@@ -86,6 +86,8 @@ def cmd_rules(a):
     rule('no initial block or delay in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d', s)])
     rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv'}])
     rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() not in ('posedge clk', 'posedge gclk')])
+    benches = {t: open(os.path.join(TEST, t + '.sv'), encoding='utf-8').read() for t in ALL}
+    rule('no push_back of a 32-bit $urandom into a byte queue (crashes Icarus 12)', [t for t, s in benches.items() if 'push_back($urandom' in s])
     info, do = open(os.path.join(ROOT, 'info.yaml')).read(), open(os.path.join(TEST, 'runlab.do')).read()
     listed = set(re.findall(r'^\s+- "(\S+\.sv)"', info, re.M))
     rule('info.yaml lists exactly the files in src/', sorted(listed ^ set(files)))
@@ -153,7 +155,7 @@ def cmd_gl(a):
     return all([report(f'{tb} gate level', ok, log) for tb, ok, log in res])
 
 # (file, original, replacement, what it breaks). Every one must be caught.
-A, E, H, F, C = 'protocol_alu.sv', 'engine.sv', 'host_loader.sv', 'fifo.sv', 'control.sv'
+A, E, H, F, C, T = 'protocol_alu.sv', 'engine.sv', 'host_loader.sv', 'fifo.sv', 'control.sv', TOP + '.sv'
 MUTANTS = [
     (A, "tx & (tx_src == 2'b01 | tx_src == 2'b10)", "tx & (tx_src == 2'b01)", 'inverted CRC bit does not shift the CRC'),
     (A, '(rx & ~rx_skip)', 'rx', 'stuffed bit enters the CRC'),
@@ -166,6 +168,12 @@ MUTANTS = [
     (E, "WRAP_TOP    = {AW{1'b1}}", "WRAP_TOP    = 5'd1", 'program wraps at 1 (a bug we really had)'),
     (E, 'assign core_rst = rst | soft_rst', 'assign core_rst = rst', 'soft reset does nothing'),
     (C, 'x_we   = (sub == 3\'d1);', 'x_we   = (sub <= 3\'d1);', 'plain JMP decrements X'),
+    (E, 'start & cfg_side', 'exec & cfg_side', 'side-set waits for a blocked instruction'),
+    (E, '.run       (run & tick)', '.run       (run)', 'delay counts clocks instead of ticks'),
+    (E, 'tick ? cfg_div :', 'tick ? cfg_div + 16\'d1 :', 'divider one clock too long'),
+    (T, '(cfg_od & ~pins) |', '(cfg_od & pins) |', 'open drain drives the wrong level'),
+    (T, '(cfg_pp & ~cfg_od)', "5'd0", 'push-pull outputs on uio never drive'),
+    (T, '(uio_in[4:0] & cfg_from)', '(uio_in[4:0] & cfg_from & cfg_od)', 'input from uio only with open drain'),
     ('delay_counter.sv', '(run & ~dcnt_zero)', '(~dcnt_zero)', 'delay runs while paused'),
     (F, 'push & ~full', 'push', 'push while full overwrites data'),
     (F, 'if (push & full) overflow', 'if (push & full & pop) overflow', 'overflow flag missed'),
@@ -184,7 +192,7 @@ def mutant(m):
         if s.count(old) != 1: return False, f'{f}: {old!r} found {s.count(old)} times, update MUTANTS'
         open(p, 'w').write(s.replace(old, new))
         for tb in ALL:
-            if not simulate(tb, rtl(tmp), os.path.join(tmp, 'test'))[0]: return True, tb
+            if not simulate(tb, rtl(tmp), os.path.join(tmp, 'test'), limit=90)[0]: return True, tb   # a hang counts
     return False, 'no testbench noticed'
 
 def cmd_mutate(a):

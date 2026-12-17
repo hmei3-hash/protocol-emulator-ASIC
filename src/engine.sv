@@ -7,7 +7,9 @@
 //   outputs: pins_out[4:0]   (Q of the pin output register, "ODR"), FIFO status
 //
 // Timing model:
-//   exec = run & dcnt_zero & ~blocked   -- "this cycle really executes the instr"
+//   tick = 1 in one of cfg_div + 1 clocks: the engine lives in ticks, all times
+//   below are in ticks. The clock itself is never divided.
+//   exec = run & tick & dcnt_zero & ~blocked   -- "this cycle executes the instr"
 //   On an exec cycle ALL effects of the instruction happen together at the
 //   next clock edge: pins / X written, PC updated, delay counter loaded.
 //   The following `delay` cycles are idle (exec = 0, PC held).
@@ -17,7 +19,11 @@
 //   holds its pins and executes the instruction in the first cycle it can.
 //   PUSH never blocks: a byte pushed into a full RX FIFO is lost and sets
 //   rx_overflow, so a slow host cannot disturb the sampling times.
-//   run = 0 freezes everything, including the delay counter.
+//   run = 0 freezes everything, including the delay counter and the divider.
+//
+// Side-set (cfg_side = 1): instr[12] is the level of pin 1 from the first tick of
+//   the instruction on, also while it is blocked. The delay is then instr[11:8].
+//   SPI and I2C use it for the clock line. It wins over SET and OUT on pin 1.
 //
 // Registers (all synchronous reset, active-high rst):
 //   PC        5 bit   reset 0
@@ -57,6 +63,8 @@ module engine #(
     input  logic          cfg_ones,
     input  logic [15:0]   cfg_poly,
     input  logic [15:0]   cfg_init,
+    input  logic [15:0]   cfg_div,     // clocks per tick - 1
+    input  logic          cfg_side,    // instr[12] drives pin 1
     input  logic [4:0]    pins_in,
     output logic [4:0]    pins_out
 );
@@ -86,7 +94,7 @@ module engine #(
     logic [4:0] imm;              // SET immediate / JMP target address
 
     assign opcode = instr[15:13];
-    assign delay  = instr[12:8];
+    assign delay  = {instr[12] & ~cfg_side, instr[11:8]};
     assign sub    = instr[7:5];
     assign imm    = instr[4:0];
 
@@ -140,19 +148,29 @@ module engine #(
     // ------------------------------------------------------------------
     // Delay counter, exec, stall
     // ------------------------------------------------------------------
-    logic dcnt_zero, blocked, exec, stall;
+    logic        dcnt_zero, blocked, start, exec, stall, tick;
+    logic [15:0] div_cnt;
+
+    assign tick = (div_cnt == 16'd0);
+    always_ff @(posedge clk) begin
+        if (core_rst)
+            div_cnt <= '0;                       // first tick right after reset
+        else if (run)
+            div_cnt <= tick ? cfg_div : div_cnt - 16'd1;
+    end
 
     delay_counter #(.W(5)) u_dly (
         .clk       (clk),
         .rst       (core_rst),
-        .run       (run),
+        .run       (run & tick),
         .load      (exec),
         .delay_in  (delay),
         .dcnt_zero (dcnt_zero)
     );
 
     assign blocked    = (is_pull & tx_empty) | (is_wait & (in_level != sub[0]));
-    assign exec       = run & dcnt_zero & ~blocked;
+    assign start      = run & tick & dcnt_zero;  // an instruction is in front, maybe blocked
+    assign exec       = start & ~blocked;
     assign stall      = ~exec;
     assign tx_stalled = run & dcnt_zero & is_pull & tx_empty;
 
@@ -344,7 +362,7 @@ module engine #(
     // ------------------------------------------------------------------
     // Pin output register (ODR)
     //   SET writes all 5 pins. OUT n writes pins n-1..0 and keeps the others.
-    //   Single bits come from the ALU and go to pin 0.
+    //   Single bits come from the ALU and go to pin 0. Side-set drives pin 1.
     // ------------------------------------------------------------------
     always_ff @(posedge clk) begin
         if (core_rst)
@@ -354,5 +372,6 @@ module engine #(
             else if (out_pins) pins_out    <= (pins_out & ~out_mask[4:0]) | out_bits[4:0];
             else if (alu_pin)  pins_out[0] <= line_out;
         end
+        if (~core_rst & start & cfg_side) pins_out[1] <= instr[12];
     end
 endmodule

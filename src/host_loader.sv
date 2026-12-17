@@ -10,6 +10,9 @@
 //   0x01         RX FIFO: remove the byte returned in this frame (data ignored)
 //   0x05         control: bit 0 = run, bit 1 = engine soft reset (one-cycle pulse,
 //                restarts the program and empties both FIFOs)
+//   0x06         clock divider: clocks per engine tick - 1
+//   0x07         pins: [4:0] open drain on uio, [9:5] push-pull output on uio,
+//                [14:10] engine input from uio instead of ui_in, [15] side-set
 //   0x08         Protocol ALU: [7:0] LUT, [10:8] stuffing limit (0 = off),
 //                [11] count only 1s
 //   0x09         Protocol ALU: CRC polynomial, left-aligned
@@ -58,6 +61,8 @@ module host_loader (
     output logic        cfg_ones,
     output logic [15:0] cfg_poly,
     output logic [15:0] cfg_init,
+    output logic [15:0] cfg_div,
+    output logic [15:0] cfg_pins,
     output logic        run,
 `ifdef FORMAL
     output logic        f_commit, f_selected, f_sck_rise,
@@ -152,10 +157,14 @@ module host_loader (
             cfg_ones  <= 1'b0;
             cfg_poly  <= '0;
             cfg_init  <= '0;
+            cfg_div   <= '0;
+            cfg_pins  <= '0;
         end else if (commit) begin
             if (addr == 8'h08) {cfg_ones, cfg_limit, cfg_lut} <= shreg[11:0];
             if (addr == 8'h09) cfg_poly <= shreg[15:0];
             if (addr == 8'h0A) cfg_init <= shreg[15:0];
+            if (addr == 8'h06) cfg_div  <= shreg[15:0];
+            if (addr == 8'h07) cfg_pins <= shreg[15:0];
         end
     end
 

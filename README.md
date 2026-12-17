@@ -6,7 +6,7 @@ A reprogrammable protocol emulator chip for Jane Street's [protocol emulator ASI
 
 Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protocols like UART, SPI and I2C, so new protocols need new software, not new silicon. A small configurable **Protocol ALU** sits between the shift registers and the pins and does what plain bit-banging cannot: CRCs, parity, bit stuffing and line codes.
 
-**Status:** one engine, transmit and receive (one direction at a time). Working in RTL and post-synthesis (generic gates) simulation: UART 8N1 and 8E1 both ways, Manchester transmit, and packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN. No SPI, I2C, bidirectional pins or GDS yet.
+**Status:** one engine, transmit and receive (one direction at a time unless the protocol is clocked, as SPI is). Working in RTL and post-synthesis simulation: UART 8N1 and 8E1 both ways, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
 
 How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 
@@ -25,7 +25,8 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `fifo_tb.sv`: random push / pop compared with a queue
 - `engine_tb.sv`: random programs compared with a reference model every cycle
 - `top_tb.sv`: chip-level test, loading and UART transmit
-- `proto_tb.sv`: chip-level test of every protocol program
+- `proto_tb.sv`: chip-level test of the UART, Manchester and packet programs
+- `bus_tb.sv`: chip-level test of SPI and I2C against bus targets, and of the clock divider
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 
 ## Tests
@@ -55,6 +56,10 @@ Circuit diagrams, drawn from the RTL by Yosys, netlistsvg and ELK: `python tools
 | `init` | CRC start value, run counter and line state |
 | `jmp [x--\|y--\|bit\|stuff\|crc\|txempty,] a` | jump: X or Y not 0, last bit 1, stuff bit due, CRC not 0, TX FIFO empty |
 
+**Ticks.** The engine lives in ticks of `divider + 1` clocks, so every time above is in ticks.
+
+**Side-set.** If enabled, each instruction also sets pin 1 (`side 0|1`) from its first tick on, even while it waits. Its delay is then at most 15. SPI and I2C use it for the clock line.
+
 `lut` sends the bit through the 8-entry truth table, `track` feeds it to the CRC and the run counter. `drop` keeps a bit out of the received byte, `skip` also out of the CRC.
 
 ## Host SPI
@@ -65,6 +70,8 @@ Mode 0, MSB first, 24 bits per frame: 8-bit address, 16-bit data. SCK at most cl
 | `0x00` | push data[7:0] into the TX FIFO |
 | `0x01` | remove the RX byte returned in this frame |
 | `0x05` | control: bit 0 run, bit 1 engine soft reset (pulse, also empties both FIFOs) |
+| `0x06` | clocks per tick - 1 |
+| `0x07` | pins: [4:0] open drain on `uio`, [9:5] push-pull output on `uio`, [14:10] input from `uio` instead of `ui_in`, [15] side-set |
 | `0x08` | ALU: [7:0] LUT, [10:8] stuffing limit, [11] count only 1s |
 | `0x09`, `0x0A` | ALU: CRC polynomial, CRC start value (both left-aligned) |
 | `0x20`-`0x3F` | program word 0-31 |

@@ -20,7 +20,8 @@ module engine_tb;
     logic        rx_pop = 0, rx_empty, rx_ovf, c_ones = 0;
     logic [2:0]  rx_level, c_lim = 0;
     logic [7:0]  rx_rdata, c_lut = 0;
-    logic [15:0] c_poly = 0, c_init = 0;
+    logic [15:0] c_poly = 0, c_init = 0, c_div = 0;
+    logic        c_side = 0;
     int errors = 0, checks = 0;
 
     engine dut (.clk(clk), .rst(rst), .soft_rst(soft_rst), .run(run),
@@ -29,7 +30,8 @@ module engine_tb;
                 .tx_full(tx_full), .tx_overflow(tx_ovf), .tx_stalled(tx_stalled), .pins_out(pins),
                 .pins_in(pin_i), .rx_empty(rx_empty), .rx_overflow(rx_ovf), .rx_level(rx_level),
                 .rx_rdata(rx_rdata), .rx_pop(rx_pop), .cfg_lut(c_lut), .cfg_limit(c_lim),
-                .cfg_ones(c_ones), .cfg_poly(c_poly), .cfg_init(c_init));
+                .cfg_ones(c_ones), .cfg_poly(c_poly), .cfg_init(c_init),
+                .cfg_div(c_div), .cfg_side(c_side));
     always #5 clk = ~clk;
 
     // ---------------- reference model ----------------
@@ -37,10 +39,12 @@ module engine_tb;
     int m_pc = 0, m_x = 0, m_wait = 0, m_pins = 1, m_osr = 0;
     logic [7:0] m_q [$];
     logic       m_ovf = 0;
-    int m_y = 0, m_isr = 0, m_crc = 0, m_run = 0, m_last = 0, m_lvl = 1;
+    int m_y = 0, m_isr = 0, m_crc = 0, m_run = 0, m_last = 0, m_lvl = 1, m_div = 0, m_tick;
     logic [7:0] m_rq [$];
     logic       m_rovf = 0;
     logic [7:0] m_byte;
+    int n_side = 0, n_div = 0;
+    logic side_now;
     int n_wait = 0, n_in = 0, n_push = 0, n_rlost = 0, n_alu[8], n_cond[8];
     int n_stall = 0, n_pull = 0, n_out_pins = 0, n_out_x = 0, n_lost = 0;   // coverage
 
@@ -70,13 +74,17 @@ module engine_tb;
         has  = m_rq.size();
         if (rst || soft_rst) begin
             m_pc = 0; m_x = 0; m_y = 0; m_wait = 0; m_pins = 1; m_osr = 0; m_isr = 0;
-            m_crc = 0; m_run = 0; m_last = 0; m_lvl = 1;
+            m_crc = 0; m_run = 0; m_last = 0; m_lvl = 1; m_div = 0;
             m_q.delete(); m_ovf = 0; m_rq.delete(); m_rovf = 0;
             if (rst) for (int i = 0; i < 32; i++) m_mem[i] = 0;
         end else begin
           w = m_mem[m_pc]; op = w[15:13]; sub = w[7:5]; imm = w[4:0];
           lo = imm % 8; md = imm / 8;
-          if (run) begin
+          m_tick = (m_div == 0);
+          if (run) m_div = m_tick ? c_div : m_div - 1;
+          if (run && m_tick) begin
+            side_now = (m_wait == 0 && c_side);
+            if (side_now) n_side++;
             if (m_wait > 0) m_wait--;
             else if (is_pull(w) && m_q.size() == 0) n_stall++;
             else if (op == 2 && sub < 2 && imm < 5 && pin_i[imm] != sub) n_wait++;
@@ -142,9 +150,10 @@ module engine_tb;
                     endcase
                     if (b) begin nxt = imm; n_cond[sub]++; end
                 end
-                m_wait = w[12:8];
+                m_wait = c_side ? w[11:8] : w[12:8];
                 m_pc = nxt;
             end
+            if (side_now) m_pins[1] = w[12];          // also while the instruction is blocked
           end
         end
         if (!rst && !soft_rst) begin
@@ -241,6 +250,7 @@ module engine_tb;
                 load(i, w); n_op[w[15:13]]++;
             end
             c_lut = $urandom; c_lim = $urandom; c_ones = $urandom; c_poly = $urandom; c_init = $urandom;
+            c_side = $urandom; c_div = ($urandom % 2) ? 0 : $urandom % 6; if (c_div > 0) n_div++;
             if ($urandom % 4 == 0) begin c_poly = 16'h8000; c_init = 0; end
             p_push = 1 << ($urandom % 7);             // one push per 1 .. 64 clocks
             repeat (600) begin
@@ -259,7 +269,7 @@ module engine_tb;
         for (int i = 0; i < 7; i++) if (n_cond[i] == 0 || (i != 1 && i != 2 && n_alu[i] == 0)) begin
             errors++; $display("FAIL jump condition or ALU source %0d never used", i);
         end
-        if (n_wait == 0 || n_in == 0 || n_push == 0 || n_rlost == 0 || n_stall == 0 || n_pull == 0 || n_out_pins == 0 || n_out_x == 0 || n_lost == 0) begin
+        if (n_side == 0 || n_div == 0 || n_wait == 0 || n_in == 0 || n_push == 0 || n_rlost == 0 || n_stall == 0 || n_pull == 0 || n_out_pins == 0 || n_out_x == 0 || n_lost == 0) begin
             errors++; $display("FAIL a corner case was never reached");
         end
         if (errors == 0) $display("PASS engine_tb: %0d cycles compared, %0d pulls, %0d stalled cycles, %0d outs, %0d in, %0d pushes, %0d wait cycles",

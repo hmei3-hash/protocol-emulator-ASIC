@@ -6,6 +6,10 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 - **License.** The competition wants an open-source design. Proposal: Apache-2.0, as in the Tiny Tapeout template.
 
 ## Made
+- **2026-12-17 Features first.** Finish all planned functions, then optimize power, speed and area.
+- **2026-12-17 Clock divider** 16 bits, integer, as an enable (tick). The clock is never divided or gated for it. Error at 115200 baud from 50 MHz: 0.5 %.
+- **2026-12-17 Side-set** one optional bit on pin 1, taken from the top bit of the delay. It acts on the first tick of an instruction even if that instruction waits, so `wait 1, 1 side 1` releases an I2C clock and waits for the target.
+- **2026-12-17 Bidirectional pins** `uio[4:0]` mirror the engine pins. Open drain is a pin setting, not an instruction.
 - **2026-12-17 Memories.** Program memory: latches with one clock gate per word. GDS at 50 MHz against flip-flops: cells 100552 -> 72545 um2 (-28 %), slowest corner 95.2 -> 95.1 MHz, reported power 3.08 -> 3.02 mW, no violations. Cost: latches need care in timing (borrowing) and are allowed only in `instructmem.sv` and `clock_gate.sv`. SRAM (IHP macro) is reserved for recording a line: a 256x16 macro is larger than the whole program memory, but denser from about 1000 bits on. DRAM: not available in this process.
 - **2026-12-17 Autonomy.** Agents own the loop in `AGENTS.md`. `main` only receives commits with green CI.
 - **2026-12-17 PPA limits** (initial, from the first GDS): at least 60 MHz in the slowest corner (measured 95), at most 115000 um2 of cells, 60 % utilization (38.7), 5 mW (3.1). They protect against drift, they are not goals.

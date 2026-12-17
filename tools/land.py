@@ -45,7 +45,8 @@ def land():
     need = {'test'} | ({'gds'} if any(DESIGN.match(f) for f in changed) else set())
     sh('git', 'push', '-q', '-u', '--force-with-lease', 'origin', branch)
     print(f'{branch} {sha[:7]}: waiting for {", ".join(sorted(need))}', flush=True)
-    end = time.time() + 75 * 60
+    begin, asked = time.time(), set()
+    end = begin + 75 * 60
     while time.time() < end:
         mine = {}
         for r in runs('-c', sha): mine.setdefault(r['name'], r)
@@ -54,6 +55,10 @@ def land():
         if need <= set(mine) and all(r['status'] == 'completed' for r in mine.values()):
             sh('git', 'push', '-q', 'origin', f'{sha}:main')                  # fast-forward only
             print('landed on main: ' + ', '.join(f"{n} green" for n in sorted(mine))); return True
+        for n in need - set(mine) - asked:             # GitHub skips a run if the last push touched no design file
+            if time.time() - begin > 120:
+                asked.add(n); print(f'{n} did not start by itself, asking for it', flush=True)
+                sh('gh', 'workflow', 'run', f'{n}.yaml', '-R', REPO, '--ref', branch)
         time.sleep(30)
     sys.exit('timed out, nothing merged')
 

@@ -49,7 +49,7 @@ module top_tb;
     logic [7:0] st;
     task status; send_bits(32'h0, 8); st = rx[7:0]; endtask
 
-    logic [15:0] prog [0:34];
+    logic [15:0] prog [0:36];
     logic [7:0]  sent [$];
     task push_tx(input logic [7:0] b); sent.push_back(b); wr(8'h00, {8'h00, b}); endtask
 

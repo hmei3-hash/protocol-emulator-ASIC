@@ -10,11 +10,11 @@ A host loads the program and the ALU configuration over SPI and exchanges bytes 
 
 The program is lost at power-down. After reset, over SPI (mode 0, MSB first, 8-bit address and 16-bit data, SCK at most clk / 4):
 
-1. Write the 35 words of a `programs/*.mem` file: words 0-31 to addresses `0x20`-`0x3F`, words 32-34 to `0x08`-`0x0A`.
+1. Write the 37 words of a `programs/*.mem` file: words 0-31 to addresses `0x20`-`0x3F`, words 32-34 to `0x08`-`0x0A`, word 35 to `0x06`, word 36 to `0x07`.
 2. Write `0x0001` to address `0x05` to start.
 3. Write bytes to address `0x00` to send them. Read received bytes from address `0x01`.
 
-With `uart_tx.mem`, the bytes appear on `OUT0` as UART 8N1 at clk / 8 baud. With `uart_rx.mem`, connect the UART signal to `IN0`.
+With `uart_tx.mem`, the bytes appear on `OUT0` as UART 8N1 at clk / 8 baud. With `uart_rx.mem`, connect the UART signal to `IN0`. With `spi_ctrl.mem`: MOSI `OUT0`, SCK `OUT1`, CS_n `OUT2`, MISO `IN0`. With the I2C programs: SDA `IO0`, SCL `IO1`, both with pull-ups.
 
 ## External hardware
 
