@@ -19,9 +19,9 @@ import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys
 TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
-CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb']                     # use the chip pins only
-LATCHES = 1088                # intended ones; any other is a coding mistake
-ALL = ['fifo_tb', 'engine_tb'] + CHIP
+CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb', 'rec_tb']                     # use the chip pins only
+LATCHES = 2176                # intended ones; any other is a coding mistake
+ALL = ['fifo_tb', 'engine_tb', 'recorder_tb'] + CHIP
 
 def sh(cmd, cwd=TEST, timeout=1500):
     p = subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
@@ -85,7 +85,7 @@ def cmd_rules(a):
     rule('no return statement in RTL (Yosys 0.33 rejects it)', [f for f, s in code.items() if re.search(r'\breturn\b', s)])
     rule('no packed multi-dimensional signals in RTL (Yosys 0.33 rejects them)', [f for f, s in code.items() if re.search(r'logic\s*\[[^\]]*\]\s*\[', s)])
     rule('no initial block or delay in RTL', [f for f, s in code.items() if re.search(r'\binitial\b|#\s*\d', s)])
-    rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv'}])
+    rule('latches only where decided (DECISIONS.md)', [f for f, s in code.items() if 'always_latch' in s and f not in {'clock_gate.sv', 'instructmem.sv', 'trace_mem.sv'}])
     rule('every clocked block uses posedge clk only', [f for f, s in code.items() for m in re.findall(r'always_ff\s*@\(([^)]*)\)', s) if m.strip() not in ('posedge clk', 'posedge gclk')])
     benches = {t: open(os.path.join(TEST, t + '.sv'), encoding='utf-8').read() for t in ALL}
     rule('no push_back of a 32-bit $urandom into a byte queue (crashes Icarus 12)', [t for t, s in benches.items() if 'push_back($urandom' in s])
@@ -105,7 +105,7 @@ def cmd_rules(a):
     rule('text files use LF line endings', [f for f in sh(['git', 'ls-files', '--eol'], ROOT)[1].splitlines() if 'w/crlf' in f])
     sys.path.insert(0, ROOT); import asm
     ctl = {n: int(v, 2) for n, v in re.findall(r"OP_(\w+)\s*= 3'b(\d+)", files['control.sv'])}
-    use = {'SET': 'set x, 0', 'WAIT': 'wait 0, 0', 'IN': 'in 0', 'OUT': 'out x, 1', 'FIFO': 'pull', 'JMP': 'jmp 0'}
+    use = {'SET': 'set x, 0', 'WAIT': 'wait 0, 0', 'IN': 'in 0', 'OUT': 'out x, 1', 'FIFO': 'pull', 'CHECK': 'check 0', 'JMP': 'jmp 0'}
     rule('assembler and decoder agree on every opcode', [n for n in use if asm.encode(use[n], {}) >> 13 != ctl.get(n)] + sorted(set(ctl) - set(use)))
     return ok
 

@@ -20,6 +20,8 @@ project:
     - "tt_um_hmei3_protocol_engine.sv"
     - "host_loader.sv"
     - "engine.sv"
+    - "recorder.sv"
+    - "trace_mem.sv"
     - "protocol_alu.sv"
     - "control.sv"
     - "fifo.sv"

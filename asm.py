@@ -14,6 +14,7 @@ optional delay "[n]"):
   in pin [flags]              out bit|crc|~crc|stuff [flags]
   pull [rev]                  out half
   push [rev|x]                init
+  check 0|1|crc               check same, pin      ; not met: the engine halts
   jmp [x--|y--|bit|stuff|crc|txempty,] label
   flags: lut, track, and for in also: inv, drop, skip
 Directives:
@@ -22,6 +23,7 @@ Directives:
   .side          every instruction needs "side 0|1": level of pin 1. Delay is then 0..15
   .opendrain p.. .pushpull p..   drivers of uio pins 0..7 (uio 5..7 carry engine pins 0..2)
   .inout p..     inputs 0..4 come from uio instead of ui_in   .inhigh   inputs 0..2 from uio 5..7
+  .invert p..    inputs to invert   .listen   inputs 0..3 come from the recorder
 """
 import re, sys
 COND = {'x--': 1, 'y--': 2, 'bit': 3, 'stuff': 4, 'crc': 5, 'txempty': 6}
@@ -40,6 +42,9 @@ def assemble(text):
             elif k == 'stuff': cfg[k] = int(a[0], 0) | (8 if 'ones' in a[1:] else 0)
             elif k == 'side': cfg['pins'] |= 1 << 15
             elif k == 'inhigh': cfg['pins'] |= 1 << 5
+            elif k == 'listen': cfg['pins'] |= 1 << 6
+            elif k == 'invert':
+                for p in a: cfg['pins'] |= 1 << num(p, 0, 4) + 8
             elif k == 'inout':
                 for p in a: cfg['pins'] |= 1 << num(p, 0, 4)
             elif k in ('opendrain', 'pushpull'):
@@ -94,6 +99,9 @@ def encode(line, labels, side=0):
     if op == 'pull': return w(5, 0, {(): 0, ('rev',): 1}[tuple(a)])
     if op == 'push': return w(5, 1, {(): 0, ('rev',): 1, ('x',): 2}[tuple(a)])
     if op == 'init': only(0); return w(5, 2)
+    if op == 'check':
+        if a[0] == 'same': only(2); return w(6, 3, num(a[1], 0, 4))
+        only(1); return w(6, {'0': 0, '1': 1, 'crc': 2}[a[0]])
     if op == 'jmp':
         c = COND[a.pop(0)] if len(a) == 2 else 0
         only(1); return w(7, c, labels[a[0]] if a[0] in labels else num(a[0], 0, 31))

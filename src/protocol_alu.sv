@@ -44,6 +44,7 @@ module protocol_alu (
     output logic        rx_bit,       // decoded bit for the ISR
     output logic        last_bit,     // last bit handled, before line coding
     output logic        stuff,
+    output logic        last_level,   // previous sampled input level
 `ifdef FORMAL
     output logic [15:0] f_crc,
     output logic [2:0]  f_run_len,
@@ -53,7 +54,6 @@ module protocol_alu (
 );
     logic [15:0] crc;
     logic [2:0]  run_len, run_next;
-    logic        last_level;          // previous sampled input level
     logic        tx_bit, rx_dec, cur_bit, lut_out, fb;
     logic [2:0]  lut_idx;
 

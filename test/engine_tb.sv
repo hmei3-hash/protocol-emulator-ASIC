@@ -22,7 +22,7 @@ module engine_tb;
     logic [2:0]  c_lim = 0;
     logic [7:0]  rx_rnext, rx_rdata, c_lut = 0;
     logic [15:0] c_poly = 0, c_init = 0, c_div = 0;
-    logic        c_side = 0;
+    logic        c_side = 0, failed;
     int errors = 0, checks = 0;
 
     engine dut (.clk(clk), .rst(rst), .soft_rst(soft_rst), .run(run),
@@ -32,7 +32,7 @@ module engine_tb;
                 .pins_in(pin_i), .rx_empty(rx_empty), .rx_overflow(rx_ovf), .rx_level(rx_level),
                 .rx_rdata(rx_rdata), .rx_rnext(rx_rnext), .rx_pop(rx_pop), .cfg_lut(c_lut), .cfg_limit(c_lim),
                 .cfg_ones(c_ones), .cfg_poly(c_poly), .cfg_init(c_init),
-                .cfg_div(c_div), .cfg_side(c_side));
+                .cfg_div(c_div), .cfg_side(c_side), .failed(failed));
     always #5 clk = ~clk;
 
     // ---------------- reference model ----------------
@@ -46,6 +46,8 @@ module engine_tb;
     logic [7:0] m_byte;
     int n_side = 0, n_div = 0;
     logic side_now;
+    logic m_dead = 0;
+    int n_chk[8], n_chk_ok = 0;
     int n_wait = 0, n_in = 0, n_push = 0, n_rlost = 0, n_alu[8], n_cond[8];
     int n_stall = 0, n_pull = 0, n_out_pins = 0, n_out_x = 0, n_lost = 0;   // coverage
 
@@ -76,7 +78,7 @@ module engine_tb;
         if (rst || soft_rst) begin
             m_pc = 0; m_x = 0; m_y = 0; m_wait = 0; m_pins = 1; m_osr = 0; m_isr = 0;
             m_crc = 0; m_run = 0; m_last = 0; m_lvl = 1; m_div = 0;
-            m_q.delete(); m_ovf = 0; m_rq.delete(); m_rovf = 0;
+            m_dead = 0; m_q.delete(); m_ovf = 0; m_rq.delete(); m_rovf = 0;
             if (rst) for (int i = 0; i < 32; i++) m_mem[i] = 0;
         end else begin
           w = m_mem[m_pc]; op = w[15:13]; sub = w[7:5]; imm = w[4:0];
@@ -84,9 +86,10 @@ module engine_tb;
           m_tick = (m_div == 0);
           if (run) m_div = m_tick ? c_div : m_div - 1;
           if (run && m_tick) begin
-            side_now = (m_wait == 0 && c_side);
+            side_now = (m_wait == 0 && c_side && !m_dead);
             if (side_now) n_side++;
             if (m_wait > 0) m_wait--;
+            else if (m_dead) ;                        // halted by a CHECK
             else if (is_pull(w) && m_q.size() == 0) n_stall++;
             else if (op == 2 && sub < 2 && imm < 5 && pin_i[imm] != sub) n_wait++;
             else begin
@@ -138,6 +141,15 @@ module engine_tb;
                     m_isr = 0; n_push++;
                 end
                 if (op == 5 && sub == 2 && imm == 0) begin m_crc = c_init; m_run = 0; m_lvl = 1; end
+                if (op == 6 && ((sub < 3 && imm == 0) || (sub == 3 && imm < 5))) begin        // CHECK
+                    case (sub)
+                        0: b = (m_last == 0);
+                        1: b = (m_last == 1);
+                        2: b = (m_crc == 0);
+                        default: b = (pin_i[imm] == m_lvl);
+                    endcase
+                    if (b) n_chk_ok++; else begin m_dead = 1; n_chk[sub]++; end
+                end
                 if (op == 7) begin
                     case (sub)
                         0: b = 1;
@@ -181,7 +193,7 @@ module engine_tb;
         end
         if (dut.y !== m_y[4:0] || dut.isr !== m_isr[7:0] || dut.u_alu.crc !== m_crc[15:0] ||
             dut.u_alu.run_len !== m_run[2:0] || dut.u_alu.last_bit !== m_last[0] ||
-            rx_level !== m_rq.size() || rx_empty !== (m_rq.size() == 0) || rx_ovf !== m_rovf ||
+            rx_level !== m_rq.size() || rx_empty !== (m_rq.size() == 0) || rx_ovf !== m_rovf || failed !== m_dead ||
             (m_rq.size() > 0 && rx_rdata !== m_rq[0]) || (m_rq.size() > 1 && rx_rnext !== m_rq[1])) begin
             errors++;
             if (errors < 10) $display("FAIL t=%0t y %0d/%0d isr %h/%h crc %h/%h run %0d/%0d last %b/%0d rxlevel %0d/%0d (dut/model)",
@@ -245,6 +257,7 @@ module engine_tb;
                 if (w[15:13] == 5 && $urandom % 2) w[7:0] = 32 + ($urandom % 3);      // PUSH
                 if (w[15:13] == 5 && $urandom % 8 == 0) w[7:0] = 64;                  // INIT
                 if (w[15:13] == 2 && $urandom % 2) w[4:0] = $urandom % 5;             // WAIT
+                if (w[15:13] == 6) begin if ($urandom % 4) w[15:13] = 0; else begin w[7] = 0; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // few CHECKs: they halt
                 if (w[15:13] < 3 && $urandom % 4 != 0) w[7:6] = 0;
                 if ($urandom % 2) w[12:10] = 0;
                 if ($urandom % 4 != 0) w[12:9] = 0;
@@ -270,7 +283,7 @@ module engine_tb;
         for (int i = 0; i < 7; i++) if (n_cond[i] == 0 || (i != 1 && i != 2 && n_alu[i] == 0)) begin
             errors++; $display("FAIL jump condition or ALU source %0d never used", i);
         end
-        if (n_side == 0 || n_div == 0 || n_wait == 0 || n_in == 0 || n_push == 0 || n_rlost == 0 || n_stall == 0 || n_pull == 0 || n_out_pins == 0 || n_out_x == 0 || n_lost == 0) begin
+        if (n_chk[0] == 0 || n_chk[1] == 0 || n_chk[2] == 0 || n_chk[3] == 0 || n_chk_ok == 0 || n_side == 0 || n_div == 0 || n_wait == 0 || n_in == 0 || n_push == 0 || n_rlost == 0 || n_stall == 0 || n_pull == 0 || n_out_pins == 0 || n_out_x == 0 || n_lost == 0) begin
             errors++; $display("FAIL a corner case was never reached");
         end
         if (errors == 0) $display("PASS engine_tb: %0d cycles compared, %0d pulls, %0d stalled cycles, %0d outs, %0d in, %0d pushes, %0d wait cycles",

@@ -1,7 +1,7 @@
 `timescale 1ns/10ps
 `default_nettype none
 // ============================================================================
-// tt_um_hmei3_protocol_engine.sv  --  Tiny Tapeout top level, two engines
+// tt_um_hmei3_protocol_engine.sv  --  Tiny Tapeout top level: two engines, recorder
 //
 //   ui_in[4:0]  engine inputs   uo_out[4:0]  engine outputs
 //   ui_in[5]    host SCK        uo_out[5]    ready, engine 0
@@ -13,7 +13,8 @@
 // FIFOs. An engine has 5 output and 5 input pins. They meet the chip pins so:
 //   outputs  uo_out[i] and uio[i] carry pin i, uio[5..7] carry pins 0..2, of the
 //            engine that owns the chip pin (cfg_owner).
-//   inputs   input i is ui_in[i], uio[i], or for i < 3 uio[5+i] (cfg_pins).
+//   inputs   input i is ui_in[i], uio[i], or for i < 3 uio[5+i] (cfg_pins), or for
+//            i < 4 what the recorder plays. Each can be inverted.
 // Each uio pin is an input until configured. Open drain drives only 0 and needs a
 // pull-up, as I2C does.
 //
@@ -48,6 +49,10 @@ module tt_um_hmei3_protocol_engine (
     logic [15:0]        imem_wdata, cfg_uio;
     logic [7:0]         tx_wdata;
     logic [12:0]        cfg_owner;
+    logic [15:0]        cfg_rdiv, rec_wdata, rec_data, rec_status;
+    logic               rec_cmd_we, rec_we, rec_next;
+    logic [1:0]         rec_cmd;
+    logic [3:0]         rec_lines, play_lines;
     logic               miso;
 
     host_loader #(.N_ENG(N)) u_host (
@@ -75,14 +80,38 @@ module tt_um_hmei3_protocol_engine (
         .imem_wdata (imem_wdata),
         .tx_wdata   (tx_wdata),
         .cfg_uio    (cfg_uio),
-        .cfg_owner  (cfg_owner)
+        .cfg_owner  (cfg_owner),
+        .cfg_rdiv   (cfg_rdiv),
+        .rec_cmd_we (rec_cmd_we),
+        .rec_cmd    (rec_cmd),
+        .rec_we     (rec_we),
+        .rec_wdata  (rec_wdata),
+        .rec_next   (rec_next),
+        .rec_data   (rec_data),
+        .rec_status (rec_status)
+    );
+
+    // Records inputs 0..3 of engine 0. Any engine can listen to the playback.
+    recorder #(.AW(6)) u_rec (
+        .clk        (clk),
+        .rst        (rst),
+        .cmd_we     (rec_cmd_we),
+        .cmd        (rec_cmd),
+        .cfg_div    (cfg_rdiv),
+        .lines      (rec_lines),
+        .play_lines (play_lines),
+        .host_we    (rec_we),
+        .host_wdata (rec_wdata),
+        .rd_next    (rec_next),
+        .rd_data    (rec_data),
+        .status     (rec_status)
     );
 
     logic [N*5-1:0] pins;
 
     for (genvar e = 0; e < N; e++) begin : eng
         logic [3:0] tx_level, rx_level;
-        logic       tx_empty, tx_full, tx_overflow, tx_stalled, rx_empty, rx_overflow;
+        logic       tx_empty, tx_full, tx_overflow, tx_stalled, rx_empty, rx_overflow, failed;
 
         // Engine inputs are asynchronous: two flops each. Reset to 1 = idle line.
         // The source is chosen before them and changes only while the engine is set up.
@@ -101,6 +130,13 @@ module tt_um_hmei3_protocol_engine (
             end
         end
 
+        if (e == 0) begin : src
+            assign rec_lines = in_q2[3:0];
+        end
+
+        logic [4:0] in_e;                 // playback and inversion
+        assign in_e = {in_q2[4], cfg_pins[e*16+6] ? play_lines : in_q2[3:0]} ^ cfg_pins[e*16+8 +: 5];
+
         engine u_engine (
             .clk        (clk),
             .rst        (rst),
@@ -116,6 +152,7 @@ module tt_um_hmei3_protocol_engine (
             .tx_full    (tx_full),
             .tx_overflow(tx_overflow),
             .tx_stalled (tx_stalled),
+            .failed     (failed),
             .rx_empty   (rx_empty),
             .rx_overflow(rx_overflow),
             .rx_level   (rx_level),
@@ -129,17 +166,17 @@ module tt_um_hmei3_protocol_engine (
             .cfg_init   (cfg_init[e*16 +: 16]),
             .cfg_div    (cfg_div[e*16 +: 16]),
             .cfg_side   (cfg_pins[e*16+15]),
-            .pins_in    (in_q2),
+            .pins_in    (in_e),
             .pins_out   (pins[e*5 +: 5])
         );
 
         assign status[e*16 +: 16] = {tx_overflow, tx_full, tx_empty, tx_stalled,
-                            run[e], rx_overflow, rx_empty, 1'b0, tx_level, rx_level};
+                            run[e], rx_overflow, rx_empty, failed, tx_level, rx_level};
         assign ready[e]  = (cfg_ready[e*3+0] & (tx_level <= 4'd4)) |
                            (cfg_ready[e*3+1] & (rx_level >= 4'd4)) |
                            (cfg_ready[e*3+2] & ~rx_empty);
 
-        wire _unused_e = &{cfg_pins[e*16+6 +: 9], 1'b0};
+        wire _unused_e = &{cfg_pins[e*16+7], cfg_pins[e*16+13 +: 2], 1'b0};
     end
 
     wire [4:0] p_uo  = (pins[4:0] & ~cfg_owner[12:8]) | (pins[9:5] & cfg_owner[12:8]);

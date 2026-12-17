@@ -22,9 +22,13 @@
 //   101  PULL   0                                0 normal, 1 bit-reversed
 //        PUSH   1                                0 ISR, 1 ISR bit-reversed, 2 X
 //        INIT   2 (CRC, run counter, line)       0
+//   110  CHECK  0 / 1 = last bit must be this    0
+//               2 CRC must be 0                  0
+//               3 input has the level sampled last    input pin 0..4
 //   111  JMP    0 always, 1 X--, 2 Y--, 3 last bit = 1, 4 stuff bit due,
 //               5 CRC != 0, 6 TX FIFO empty      target address
 //
+// A CHECK that is not met halts the engine until a soft reset.
 // Any other encoding decodes to all-zero outputs = NOP.
 // ============================================================================
 module control (
@@ -51,10 +55,11 @@ module control (
     output logic       is_pull,
     output logic       is_push,
     output logic       is_wait,
+    output logic       is_check,
     output logic       is_jmp
 );
     localparam logic [2:0] OP_SET  = 3'b001, OP_WAIT = 3'b010, OP_IN   = 3'b011,
-                           OP_OUT  = 3'b100, OP_FIFO = 3'b101, OP_JMP  = 3'b111;
+                           OP_OUT  = 3'b100, OP_FIFO = 3'b101, OP_CHECK = 3'b110, OP_JMP = 3'b111;
 
     logic [1:0] mode;
     logic [2:0] n;
@@ -72,6 +77,7 @@ module control (
         alu_rx    = 1'b0;  rx_inv   = 1'b0;  rx_drop  = 1'b0;  rx_skip = 1'b0;
         use_lut   = 1'b0;  track    = 1'b0;  alu_init = 1'b0;
         is_pull   = 1'b0;  is_push  = 1'b0;  is_wait  = 1'b0;  is_jmp  = 1'b0;
+        is_check  = 1'b0;
 
         case (opcode)
             OP_SET: case (sub)
@@ -130,6 +136,8 @@ module control (
                 3'd2: alu_init = (data == 5'd0);
                 default: ;
             endcase
+
+            OP_CHECK: is_check = (sub <= 3'd2) ? (data == 5'd0) : (sub == 3'd3) & (mode == 2'b00) & pin_ok;
 
             OP_JMP: if (sub <= 3'd6) begin
                 is_jmp = 1'b1;

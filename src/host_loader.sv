@@ -13,20 +13,29 @@
 //   0x01  R  RX FIFO: every byte read is removed once its 8th bit has been clocked.
 //            Read only as many bytes as the level says; an empty FIFO returns 0.
 //   0x02  R  status: {tx_overflow, tx_full, tx_empty, waiting at PULL,
-//                     run, rx_overflow, rx_empty, 0, tx_level[3:0], rx_level[3:0]}
+//                     run, rx_overflow, rx_empty, check failed, tx_level[3:0], rx_level[3:0]}
 //   0x05  W  control: bit 0 run, bit 1 soft reset (one-cycle pulse: restarts the
 //            program, empties both FIFOs), bit 2 the same for all engines at once
 //   0x06  W  clocks per tick - 1
 //   0x07  W  engine pins: [4:0] input i from uio[i] instead of ui_in[i],
-//            [5] inputs 0..2 from uio[5..7], [15] side-set
+//            [5] inputs 0..2 from uio[5..7], [6] inputs 0..3 from the recorder,
+//            [12:8] invert input i, [15] side-set
 //   0x08  W  Protocol ALU: [7:0] LUT, [10:8] stuffing limit, [11] count only 1s
 //   0x09  W  Protocol ALU: CRC polynomial    0x0A  W  CRC start value
 //   0x0B  W  ready pin: [0] TX FIFO has room for 4, [1] RX FIFO holds 4 or more,
 //            [2] RX FIFO not empty. The pin is 1 if any chosen one is true.
 //   0x20..0x3F  W  instruction memory
-// For the chip (engine bit ignored):
+// For the chip (engine bit ignored, except for reads: use 0):
 //   0x0C  W  uio drivers: [7:0] open drain, [15:8] push-pull
 //   0x0D  W  owner of each output, 0 = engine 0: [7:0] uio, [12:8] uo_out
+//
+//   0x0E  W  recorder: clocks per tick - 1
+//   0x0F  W  recorder command: [1:0] 1 record, 2 play, 0 stop. [2] at the same time
+//            reset and start the engines that listen to the recorder
+//   0x10  R  recorder entries, one after another     0x11  W  append entries
+//   0x12  R  recorder status, see recorder.sv
+// There is no read/write bit: a read is a write to a read-only address. So an
+// address is either written or read, never both.
 //
 // MISO during the 8 address bits, two engines: for engine 1 in [7:4] and engine 0
 // in [3:0]: {any overflow, TX full, waiting at PULL, RX not empty}.
@@ -67,7 +76,15 @@ module host_loader #(
     output logic [15:0] imem_wdata,
     output logic [7:0]  tx_wdata,
     output logic [15:0] cfg_uio,
-    output logic [12:0] cfg_owner
+    output logic [12:0] cfg_owner,
+    output logic [15:0] cfg_rdiv,                 // recorder
+    output logic        rec_cmd_we,
+    output logic [1:0]  rec_cmd,
+    output logic        rec_we,
+    output logic [15:0] rec_wdata,
+    output logic        rec_next,
+    input  logic [15:0] rec_data,
+    input  logic [15:0] rec_status
 `ifdef FORMAL
     , output logic      f_selected, f_sck_rise, f_unit,
     output logic [4:0]  f_nbits,
@@ -147,7 +164,7 @@ module host_loader #(
     logic [7:0]  summary;
     logic        eng_next;
 
-    assign addr_next = is_byte ? addr : {addr[7:5], addr[4:0] + 5'd1};
+    assign addr_next = (is_byte | addr[5:1] == 5'b01000) ? addr : {addr[7:5], addr[4:0] + 5'd1};
     assign next_addr = have_addr ? addr_next : word[7:0];
     assign eng_next  = next_addr[6] & (N_ENG > 1);
 
@@ -170,6 +187,8 @@ module host_loader #(
         reply = 16'h0000;
         if (!next_addr[7] && next_addr[5:0] == 6'h01) reply = {(rx_valid ? rx_byte : 8'h00), 8'h00};
         if (!next_addr[7] && next_addr[5:0] == 6'h02) reply = status[eng_next*16 +: 16];
+        if (next_addr == 8'h12) reply = rec_status;
+        if (next_addr == 8'h10) reply = rec_data;
     end
 
     always_ff @(posedge clk) begin
@@ -193,6 +212,11 @@ module host_loader #(
     assign imem_waddr = reg_a[4:0];
     assign imem_wdata = shreg;
     assign tx_wdata   = shreg[7:0];
+    assign rec_cmd_we = act & (reg_a == 6'h0F);
+    assign rec_cmd    = shreg[1:0];
+    assign rec_we     = act & (reg_a == 6'h11);
+    assign rec_wdata  = shreg;
+    assign rec_next   = sck_rise & selected & have_addr & (addr == 8'h10) & (nbits == 4'd7);  // halfway: in time for the next
 
     for (genvar e = 0; e < N_ENG; e++) begin : eng
         logic mine;
@@ -218,6 +242,10 @@ module host_loader #(
                     run[e]      <= shreg[0];
                     soft_rst[e] <= shreg[1];
                 end
+                if (rec_cmd_we & shreg[2] & cfg_pins[e*16+6]) begin
+                    run[e]      <= 1'b1;
+                    soft_rst[e] <= 1'b1;
+                end
                 if (mine) begin
                     if (reg_a == 6'h06) cfg_div[e*16 +: 16]   <= shreg;
                     if (reg_a == 6'h07) cfg_pins[e*16 +: 16]  <= shreg;
@@ -236,9 +264,11 @@ module host_loader #(
         if (rst) begin
             cfg_uio   <= '0;
             cfg_owner <= '0;
+            cfg_rdiv  <= '0;
         end else if (act) begin
             if (reg_a == 6'h0C) cfg_uio   <= shreg;
             if (reg_a == 6'h0D) cfg_owner <= shreg[12:0];
+            if (reg_a == 6'h0E) cfg_rdiv  <= shreg;
         end
     end
 

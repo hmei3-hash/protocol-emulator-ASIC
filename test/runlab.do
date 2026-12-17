@@ -1,5 +1,5 @@
 # ModelSim script. Run from the test folder: do runlab.do
-# Runs fifo_tb, top_tb, proto_tb, bus_tb and duo_tb (chip pins) without waves, then engine_tb (with waves).
+# Runs fifo_tb, top_tb, proto_tb, bus_tb, duo_tb and rec_tb (chip pins) without waves, then engine_tb (with waves).
 # Each prints PASS or FAILED in the transcript.
 
 # -onfinish stop: stay in ModelSim when a testbench calls $finish.
@@ -15,6 +15,8 @@ vlog -sv "../src/clock_gate.sv"
 vlog -sv "../src/instructmem.sv"
 vlog -sv "../src/protocol_alu.sv"
 vlog -sv "../src/engine.sv"
+vlog -sv "../src/recorder.sv"
+vlog -sv "../src/trace_mem.sv"
 vlog -sv "../src/host_loader.sv"
 vlog -sv "../src/tt_um_hmei3_protocol_engine.sv"
 vlog -sv "./fifo_tb.sv"
@@ -23,6 +25,8 @@ vlog -sv "./top_tb.sv"
 vlog -sv "./proto_tb.sv"
 vlog -sv "./bus_tb.sv"
 vlog -sv "./duo_tb.sv"
+vlog -sv "./recorder_tb.sv"
+vlog -sv "./rec_tb.sv"
 
 vsim -onfinish stop -t 1ps -lib work fifo_tb
 run -all
@@ -41,6 +45,14 @@ run -all
 quit -sim
 
 vsim -onfinish stop -t 1ps -lib work duo_tb
+run -all
+quit -sim
+
+vsim -onfinish stop -t 1ps -lib work recorder_tb
+run -all
+quit -sim
+
+vsim -onfinish stop -t 1ps -lib work rec_tb
 run -all
 quit -sim
 

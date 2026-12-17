@@ -53,6 +53,7 @@ module engine #(
     output logic          tx_full,
     output logic          tx_overflow, // sticky: a byte was pushed while full and lost
     output logic          tx_stalled,  // the engine is waiting at a PULL
+    output logic          failed,      // a CHECK was not met: halted until soft_rst
     output logic          rx_empty,
     output logic          rx_overflow, // sticky: a received byte was lost
     output logic [3:0]    rx_level,
@@ -104,7 +105,7 @@ module engine #(
     // ------------------------------------------------------------------
     logic       set_pins, out_pins, alu_pin, x_we, y_we, osr_shift;
     logic       alu_tx, alu_half, alu_rx, rx_inv, rx_drop, rx_skip, use_lut, track, alu_init;
-    logic       is_pull, is_push, is_wait, is_jmp;
+    logic       is_pull, is_push, is_wait, is_check, is_jmp;
     logic [1:0] xy_src, tx_src;
 
     control u_ctrl (
@@ -131,6 +132,7 @@ module engine #(
         .is_pull   (is_pull),
         .is_push   (is_push),
         .is_wait   (is_wait),
+        .is_check  (is_check),
         .is_jmp    (is_jmp)
     );
 
@@ -170,7 +172,7 @@ module engine #(
     );
 
     assign blocked    = (is_pull & tx_empty) | (is_wait & (in_level != sub[0]));
-    assign start      = run & tick & dcnt_zero;  // an instruction is in front, maybe blocked
+    assign start      = run & tick & dcnt_zero & ~failed;  // an instruction is in front, maybe blocked
     assign exec       = start & ~blocked;
     assign stall      = ~exec;
     assign tx_stalled = run & dcnt_zero & is_pull & tx_empty;
@@ -222,7 +224,7 @@ module engine #(
     // ------------------------------------------------------------------
     // Protocol ALU: every single bit that leaves or enters passes through it
     // ------------------------------------------------------------------
-    logic line_out, rx_bit, last_bit, stuff, crc_nz;
+    logic line_out, rx_bit, last_bit, last_level, stuff, crc_nz;
 
     protocol_alu u_alu (
         .clk       (clk),
@@ -248,6 +250,7 @@ module engine #(
         .line_out  (line_out),
         .rx_bit    (rx_bit),
         .last_bit  (last_bit),
+        .last_level(last_level),
         .stuff     (stuff),
         .crc_nz    (crc_nz)
     );
@@ -328,6 +331,24 @@ module engine #(
         endcase
     end
     assign jump_taken = is_jmp & cond_ok;
+
+    // ------------------------------------------------------------------
+    // CHECK: the first one that is not met stops the engine. This is how a program
+    // says "this is not my protocol".
+    // ------------------------------------------------------------------
+    logic check_ok;
+    always_comb begin
+        case (sub[1:0])
+            2'd0:    check_ok = ~last_bit;
+            2'd1:    check_ok = last_bit;
+            2'd2:    check_ok = ~crc_nz;
+            default: check_ok = (in_level == last_level);
+        endcase
+    end
+    always_ff @(posedge clk) begin
+        if (core_rst)                          failed <= 1'b0;
+        else if (is_check & exec & ~check_ok)  failed <= 1'b1;
+    end
 
     // ------------------------------------------------------------------
     // Next PC: 4:1 mux, PC register always enabled
