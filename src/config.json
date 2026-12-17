@@ -69,6 +69,10 @@
 
   "//": "PDN: Skip connecting the SRAM by pdngen; it is powered by ExtendPowerStripes instead.",
   "PDN_CFG": "dir::pdn_cfg.tcl",
+  "//": "LibreLane 3.1.0rc1 reports the power stripes as shorted to the SRAM where they cross the gap between its",
+  "//": "VDDARRAY! and VDD! pins. The LEF marks that gap as blocked, but the GDS of the macro has no Metal4 there",
+  "//": "(checked with KLayout on all 16 columns). LVS and the DRC of the precheck still test the real layout.",
+  "RUN_IRDROP_REPORT": 0,
   "//": "Optional: extra power stripe pairs over the SRAM's bit-cell arrays, for better power delivery to the macro.",
   "EXTEND_STRIPES_SRAM_ARRAY_EVERY_OTHER": true,
   "//": "pdngen checks the SRAM's power connections before ExtendPowerStripes makes them, so errors are expected at this stage.",

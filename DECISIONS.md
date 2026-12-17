@@ -6,7 +6,7 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 - **License.** The competition wants an open-source design. Proposal: Apache-2.0, as in the Tiny Tapeout template.
 
 ## Made
-- **2026-12-17 Recorder memory: SRAM macro** `RM_IHPSG13_1P_256x16_c2_bm_bist`, set up as in the Tiny Tapeout example. Synthesis estimate of the whole chip: 159523 um2 with 256 entries in SRAM, 181371 um2 with 64 entries in latches. Risk: the example says its power scheme is not yet proven in silicon. The engines do not depend on the recorder.
+- **2026-12-17 Recorder memory: SRAM macro** `RM_IHPSG13_1P_256x16_c2_bm_bist`, set up as in the Tiny Tapeout example. Synthesis estimate of the whole chip: 159523 um2 with 256 entries in SRAM, 181371 um2 with 64 entries in latches. Risk: the example says its power scheme is not yet proven in silicon. The engines do not depend on the recorder. The IR drop report is off: since LibreLane 3.1.0rc1 it stops at a false short over the macro (reason in `src/config.json`).
 - **2026-12-17 Recording stores changes, not samples:** levels and a duration. Time resolution is one clock at any data rate.
 - **2026-12-17 `check`** halts an engine for good when a condition is not met. This is how a program says "not my protocol". It needs no host between bits.
 - **2026-12-17 Two engines** with separate programs, configuration and FIFOs, no shared state. Outputs have an owner, inputs can be read by both.

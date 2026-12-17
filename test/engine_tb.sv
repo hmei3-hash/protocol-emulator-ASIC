@@ -257,7 +257,7 @@ module engine_tb;
                 if (w[15:13] == 5 && $urandom % 2) w[7:0] = 32 + ($urandom % 3);      // PUSH
                 if (w[15:13] == 5 && $urandom % 8 == 0) w[7:0] = 64;                  // INIT
                 if (w[15:13] == 2 && $urandom % 2) w[4:0] = $urandom % 5;             // WAIT
-                if (w[15:13] == 6) begin if (p % 3) w[15:13] = 0; else begin w[7] = 0; if ($urandom % 3 == 0) w[6:5] = 2; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // in every third program: a CHECK halts
+                if (w[15:13] == 6) begin if (p % 2) w[15:13] = 0; else begin w[7] = 0; if ($urandom % 3 == 0) w[6:5] = 2; w[4:0] = (w[6:5] == 3) ? $urandom % 5 : 0; end end   // in every second program: a CHECK halts
                 if (w[15:13] < 3 && $urandom % 4 != 0) w[7:6] = 0;
                 if ($urandom % 2) w[12:10] = 0;
                 if ($urandom % 4 != 0) w[12:9] = 0;
@@ -269,7 +269,7 @@ module engine_tb;
             p_push = 1 << ($urandom % 7); p_pop = 16 << ($urandom % 6);             // one push per 1 .. 64 clocks
             repeat (600) begin
                 run      = ($urandom % 8 != 0);
-                soft_rst = ($urandom % 200 == 0);
+                soft_rst = ($urandom % 200 == 0) || (failed && $urandom % 20 == 0);
                 tx_push  = ($urandom % p_push == 0);
                 tx_wdata = $urandom;
                 rx_pop   = ($urandom % p_pop == 0);
