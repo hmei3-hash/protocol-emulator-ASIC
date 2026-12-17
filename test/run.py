@@ -19,7 +19,7 @@ import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys
 TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
-CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb', 'rec_tb']                     # use the chip pins only
+CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb', 'rec_tb', 'ext_tb']                     # use the chip pins only
 LATCHES = 1088                # intended ones; any other is a coding mistake
 ALL = ['fifo_tb', 'engine_tb', 'recorder_tb'] + CHIP
 

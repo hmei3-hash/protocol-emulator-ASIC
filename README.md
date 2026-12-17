@@ -8,7 +8,9 @@ Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protoco
 
 **Record once, guess many.** The chip records an unknown line with clock accuracy and plays it back to its engines as often as the host likes. Each time they run another guess, and a program that meets something impossible in its protocol halts itself. 60 UART settings (bit rate, parity, data bits, polarity) take 15 ms for a 115200 baud recording and about 80 ms for 9600 baud. In simulation, 29 of 29 random recordings of 8 text bytes, with the sender up to 1 % off, were identified correctly.
 
-**Status:** two independent engines and a recorder. Working in RTL and post-synthesis simulation: UART 8N1 and 8E1, full duplex without gaps, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; SPI and I2C at the same time; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
+**Status:** two independent engines and a recorder. Working in RTL and post-synthesis simulation: UART 8N1 and 8E1, full duplex without gaps, also at 115200 baud; SPI controller, modes 0 to 3, full duplex; I2C controller, read and write, with clock stretching; SPI and I2C at the same time; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
+
+**Added later with programs only, no change to the RTL:** SPI modes 1 to 3, JTAG (TAP state machine, IDCODE, BYPASS), SWD (line reset, DPIDR, register writes, parity), PS/2 both directions, one engine acting as a keyboard for the other. Each is tested against a model written from its specification (`test/ext_tb.sv`).
 
 How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 
@@ -32,6 +34,7 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `recorder_tb.sv`: recorder alone, random lines at random speeds
 - `rec_tb.sv`: chip-level test of "record once, guess many": UART, SPI and I2C recordings
 - `duo_tb.sv`: both engines at the same time, bursts and ready pins
+- `ext_tb.sv`: JTAG, SWD and PS/2, added after the RTL was frozen
 - `bus_tb.sv`: chip-level test of SPI and I2C against bus targets, and of the clock divider
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 
@@ -74,6 +77,10 @@ Circuit diagrams, drawn from the RTL by Yosys, netlistsvg and ELK: `python tools
 Records inputs 0-3 of engine 0. An entry is `{levels[3:0], duration[11:0]}` in ticks, so only changes cost memory: 256 entries are about 35 UART bytes or 10 I2C bytes. Recording starts with the first change and ends when the memory is full or the lines are quiet for 4095 ticks. The clocks per tick may differ between recording and playing, so a slow recording can be played fast.
 
 To guess a protocol: record; load a program with `check` instructions into each engine; write the guess (divider, parity, polarity); write `0x0006` to `0x0F`; wait for the end; read the status of both engines. An engine that is still alive and received bytes is a candidate. Of several candidates, a matching parity says more than none. `programs/guess_uart*.asm` and `programs/sniff_*.asm` are examples, `test/rec_tb.sv` shows the host side.
+
+## Pitfalls for the host
+- After a soft reset the pins of an engine are `00001`. On an open-drain bus, pin 1 = 0 pulls the line low. To take an engine off a shared bus, first turn off its drivers (`0x0C`), then stop it; start a receiver on the same bus last.
+- Side-set moves pin 1 at the same clock edge as the instruction moves other pins. A data line that must change some time after a clock edge needs an instruction of its own (`programs/ps2_dev.asm`).
 
 Third-party files and their license: `LICENSES/`.
 

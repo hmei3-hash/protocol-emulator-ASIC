@@ -6,6 +6,7 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 - **License.** The competition wants an open-source design. Proposal: Apache-2.0, as in the Tiny Tapeout template.
 
 ## Made
+- **2026-12-17 RTL frozen for new protocols.** SPI modes 1-3, JTAG, SWD and PS/2 are added as programs only, to show reprogrammability on protocols the design did not plan for. Any RTL change from here needs a measured reason.
 - **2026-12-17 Recorder memory: SRAM macro** `RM_IHPSG13_1P_256x16_c2_bm_bist`, set up as in the Tiny Tapeout example. Synthesis estimate of the whole chip: 159523 um2 with 256 entries in SRAM, 181371 um2 with 64 entries in latches. GDS with two engines and SRAM: 183033 um2, 40 % of 8x2 tiles, 62.5 MHz met in the slowest corner, 9.2 mW, no violations. Risk: the example says its power scheme is not yet proven in silicon. The engines do not depend on the recorder. The IR drop report is off: since LibreLane 3.1.0rc1 it stops at a false short over the macro (reason in `src/config.json`).
 - **2026-12-17 Recording stores changes, not samples:** levels and a duration. Time resolution is one clock at any data rate.
 - **2026-12-17 `check`** halts an engine for good when a condition is not met. This is how a program says "not my protocol". It needs no host between bits.

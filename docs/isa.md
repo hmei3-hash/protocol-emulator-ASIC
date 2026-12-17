@@ -23,7 +23,7 @@ A soft reset sets all of these and empties both FIFOs. It keeps the program and 
 |---|---|---|---|---|
 | | opcode | delay | sub | data |
 
-With side-set on (`.side`), bit 12 is the level of pin 1 and the delay is bits 11-8. The level is applied in the first tick of the instruction, even if the instruction then waits. It wins over `set` and `out` on pin 1.
+With side-set on (`.side`), bit 12 is the level of pin 1 and the delay is bits 11-8. The level changes at the same clock edge as the other effects of the instruction, so pin 1 and a pin that the instruction sets change together. If the instruction waits, the level is already applied while it waits. It wins over `set` and `out` on pin 1. To change a data pin some time after a clock edge on pin 1, use two instructions.
 
 ## Encoding
 | Assembly | Opcode | Sub | Data |

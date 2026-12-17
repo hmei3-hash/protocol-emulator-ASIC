@@ -13,6 +13,7 @@ module bus_tb;
     wire        sda, scl, miso;
     int errors = 0;
     logic spi_on = 0;                            // 1: the SPI target drives input 0
+    int   div;                                   // clock divider of the SPI runs
 
     localparam real TCLK  = 20.0;                // 50 MHz
     localparam real THALF = 47.0;
@@ -52,27 +53,35 @@ module bus_tb;
         end
     endtask
 
-    // ---------------- SPI target, mode 0 ----------------
+    // ---------------- SPI target, any mode ----------------
+    // Written from the mode definition: CPOL is the idle level of SCK; CPHA 0 samples
+    // on the leading edge and changes MISO on the trailing one, CPHA 1 the other way.
+    int         s_mode = 0;
     wire        s_mosi = uo[0], s_sck = uo[1], s_cs = uo[2];
+    wire        s_lead = s_sck ^ s_mode[1];      // rises at a leading edge
     logic [7:0] s_rx [$], s_tx [$];
     logic [7:0] s_in, s_out;
-    int         s_n;
-    real        s_mosi_t = 0, s_rise = 0;
+    int         s_n, s_m;                        // bits sampled, bits put out
+    real        s_mosi_t = 0, s_edge = 0;
     assign miso = s_cs ? 1'b1 : s_out[7];
     always @(s_mosi) s_mosi_t = $realtime;
     always @(negedge s_cs) if (spi_on) begin
-        s_n = 0; s_out = (s_tx.size() > 0) ? s_tx.pop_front() : 8'hEE;
-        if (s_sck !== 1'b0) fail("SPI: SCK not low at chip select");
+        s_n = 0; s_m = 0; s_edge = $realtime;
+        if (!s_mode[0]) begin s_out = (s_tx.size() > 0) ? s_tx.pop_front() : 8'hEE; s_m = 1; end
+        if (s_sck !== s_mode[1]) fail("SPI: SCK not idle at chip select");
     end
     always @(posedge s_cs) if (spi_on && rst_n && s_n % 8 != 0) fail("SPI: chip select ends inside a byte");
-    always @(posedge s_sck) if (spi_on && !s_cs) begin
-        if ($realtime - s_mosi_t < 2*TCLK) fail("SPI: MOSI setup too short");
-        s_in = {s_in[6:0], s_mosi}; s_n++; s_rise = $realtime;
-        if (s_n % 8 == 0) s_rx.push_back(s_in);
-    end
-    always @(negedge s_sck) if (spi_on && !s_cs) begin
-        if ($realtime - s_rise < 2*TCLK) fail("SPI: SCK high too short");
-        #15 if (s_n % 8 == 0) s_out = (s_tx.size() > 0) ? s_tx.pop_front() : 8'hEE; else s_out = {s_out[6:0], 1'b1};
+    always @(s_lead) if (spi_on && !s_cs && rst_n) begin
+        if ($realtime - s_edge < 2*TCLK) fail("SPI: SCK phase too short");
+        s_edge = $realtime;
+        if (s_lead ^ s_mode[0]) begin            // sampling edge
+            if ($realtime - s_mosi_t < 2*TCLK) fail("SPI: MOSI setup too short");
+            s_in = {s_in[6:0], s_mosi}; s_n++;
+            if (s_n % 8 == 0) s_rx.push_back(s_in);
+        end else if (s_m > 0 || s_mode[0]) begin // the other edge: next bit out
+            #15 if (s_m % 8 == 0) s_out = (s_tx.size() > 0) ? s_tx.pop_front() : 8'hEE; else s_out = {s_out[6:0], 1'b1};
+            s_m++;
+        end
     end
 
     // ---------------- I2C target, address 0x50 ----------------
@@ -156,9 +165,13 @@ module bus_tb;
         check(uio_oe === 8'h00, "uio pins are inputs after reset");
 
         // --- SPI ---
-        $readmemb("../programs/spi_ctrl.mem", img);
-        for (int div = 0; div < 4; div += 3) begin
-            spi_on = 0; start_prog(div); spi_on = 1; n_ok = 0;
+        for (int run = 0; run < 5; run++) begin
+            s_mode = run < 2 ? 0 : run - 1; div = run == 1 ? 3 : 0;
+            if (run == 0) $readmemb("../programs/spi_ctrl.mem", img);
+            if (run == 2) $readmemb("../programs/spi_ctrl1.mem", img);
+            if (run == 3) $readmemb("../programs/spi_ctrl2.mem", img);
+            if (run == 4) $readmemb("../programs/spi_ctrl3.mem", img);
+            spi_on = 0; start_prog(div); repeat (20) @(negedge clk); spi_on = 1; n_ok = 0;
             for (int r = 0; r < 25; r++) begin
                 len = 1 + $urandom % 4; d.delete(); e.delete(); s_rx.delete(); s_tx.delete(); got.delete();
                 for (int i = 0; i < len; i++) begin b = $urandom; d.push_back(b); b = $urandom; e.push_back(b); s_tx.push_back(b); end
@@ -169,7 +182,7 @@ module bus_tb;
                 if (same) for (int i = 0; i < len; i++) if (got[i] !== e[i] || s_rx[i] !== d[i]) same = 0;
                 if (same) n_ok++;
             end
-            check(n_ok == 25, div == 0 ? "SPI: 25 transfers both ways at 6.25 Mbit/s" : "SPI: 25 transfers with the clock divider");
+            check(n_ok == 25, $sformatf("SPI mode %0d: 25 transfers both ways%s", s_mode, div ? ", clock divider 4" : ", at 6.25 Mbit/s"));
         end
         spi_on = 0;
 
