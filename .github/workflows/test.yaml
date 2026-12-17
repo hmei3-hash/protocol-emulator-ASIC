@@ -1,0 +1,28 @@
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 10 * * *'      # nightly, with new random data
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: unit and protocol tests, tools: iverilog, run: sim --seeds 5 }
+          - { name: new random data, tools: iverilog, run: sim --seeds 10 --first $GITHUB_RUN_NUMBER }
+          - { name: assembler, tools: '', run: asm }
+          - { name: lint, tools: verilator, run: lint }
+          - { name: synthesized netlist, tools: iverilog yosys, run: netlist }
+          - { name: injected bugs are caught, tools: iverilog, run: mutate }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.tools != ''
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.tools }}
+      - run: python3 test/run.py ${{ matrix.run }}
