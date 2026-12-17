@@ -189,7 +189,7 @@ module rec_tb;
         wr(8'h05, 16'h0006);
         heng = 0; $readmemb("../programs/sniff_i2c.mem", img); load_img;
         line = 4'hF; #(TCLK * 100);
-        bq.delete(); start_rec(4); #(TCLK * 100); i2c_send(3, 1250.0); wait_rec;
+        bq.delete(); start_rec(4); #(TCLK * 100); i2c_send(2, 1250.0); wait_rec;
         heng = 0; wr(8'h0F, 16'h0006); wait_rec; #(TCLK * 50);
         heng = 0; hstat; check(!hst[8], "I2C sniffer alive"); drain; compare("I2C bytes read from the recording");
         wr(8'h0F, 16'h0006); wait_rec; #(TCLK * 50); drain; compare("and again from the same recording");

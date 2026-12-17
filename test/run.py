@@ -198,6 +198,19 @@ MUTANTS = [
     (T, '(tx_level <= 4\'d4)', '(tx_level <= 4\'d5)', 'ready with room for only 3 bytes'),
     (T, '(rx_level >= 4\'d4)', '(rx_level >= 4\'d3)', 'ready with only 3 received bytes'),
     (T, 'in_sel[2:0] = uio_in[7:5]', 'in_sel[2:0] = uio_in[2:0]', 'high uio inputs not selected'),
+    (E, 'else if (is_check & exec & ~check_ok)', 'else if (is_check & ~check_ok)', 'CHECK fails before its time'),
+    (E, '& dcnt_zero & ~failed;', '& dcnt_zero;', 'engine goes on after a failed CHECK'),
+    (E, "2'd2:    check_ok = ~crc_nz;", "2'd2:    check_ok = 1'b1;", 'CHECK of the CRC always passes'),
+    (E, 'check_ok = (in_level == last_level)', 'check_ok = in_level', 'CHECK same looks at the level only'),
+    ('recorder.sv', 'cnt <= changed ? 12\'d1', 'cnt <= changed ? 12\'d2', 'recorded time one tick too long'),
+    ('recorder.sv', '(changed | quiet)', 'changed', 'quiet end not recorded'),
+    ('recorder.sv', '(cnt[11:1] == \'0) & (pos', '(cnt == \'0) & (pos', 'played time one tick too long'),
+    ('recorder.sv', "(pos != len) ? rdata : 16'h0000", 'rdata', 'shows entries that do not exist'),
+    ('recorder.sv', 'if (cmd == 2\'d1) len <= \'0;', 'len <= \'0;', 'playing erases the recording'),
+    ('trace_mem.sv', 'mem[i] = wdata_q', 'mem[i] = wdata', 'data not held while the latches are open'),
+    (T, 'cfg_pins[e*16+6] ? play_lines', "1'b0 ? play_lines", 'engines never hear the recorder'),
+    (T, ' ^ cfg_pins[e*16+8 +: 5]', '', 'input inversion does nothing'),
+    (H, "rec_cmd_we & shreg[2] & cfg_pins[e*16+6]", "rec_cmd_we & cfg_pins[e*16+6]", 'every recorder command restarts the engines'),
 ]
 
 def mutant(m):
