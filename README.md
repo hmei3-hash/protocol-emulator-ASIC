@@ -6,7 +6,9 @@ A reprogrammable protocol emulator chip for Jane Street's [protocol emulator ASI
 
 Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protocols like UART, SPI and I2C, so new protocols need new software, not new silicon. A small configurable **Protocol ALU** sits between the shift registers and the pins and does what plain bit-banging cannot: CRCs, parity, bit stuffing and line codes.
 
-**Status:** two independent engines. Working in RTL and post-synthesis simulation: UART 8N1 and 8E1, full duplex without gaps, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; SPI and I2C at the same time; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
+**Record once, guess many.** The chip records an unknown line with clock accuracy and plays it back to its engines as often as the host likes. Each time they run another guess, and a program that meets something impossible in its protocol halts itself. 60 UART settings (bit rate, parity, data bits, polarity) take 8 to 25 ms.
+
+**Status:** two independent engines and a recorder. Working in RTL and post-synthesis simulation: UART 8N1 and 8E1, full duplex without gaps, also at 115200 baud; SPI controller, full duplex; I2C controller, read and write, with clock stretching; SPI and I2C at the same time; Manchester transmit; packets with CRC, bit stuffing and line code both ways in two formats (USB-style and CAN-style). These two test the encoding only, they are not complete USB or CAN.
 
 How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 
@@ -14,6 +16,7 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 `src/`
 - `tt_um_hmei3_protocol_engine.sv`: Tiny Tapeout top level
 - `host_loader.sv`: SPI target for program, configuration, data and status
+- `recorder.sv`, `trace_mem.sv`: recorder with the IHP SRAM macro (256 x 16 bits)
 - `engine.sv`: engine (PC, X, Y, shift registers, delay, pins)
 - `protocol_alu.sv`: Protocol ALU (LUT, CRC, run counter)
 - `control.sv`: instruction decoder
@@ -26,12 +29,14 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `engine_tb.sv`: random programs compared with a reference model every cycle
 - `top_tb.sv`: chip-level test, loading and UART transmit
 - `proto_tb.sv`: chip-level test of the UART, Manchester and packet programs
+- `recorder_tb.sv`: recorder alone, random lines at random speeds
+- `rec_tb.sv`: chip-level test of "record once, guess many": UART, SPI and I2C recordings
 - `duo_tb.sv`: both engines at the same time, bursts and ready pins
 - `bus_tb.sv`: chip-level test of SPI and I2C against bus targets, and of the clock divider
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 
 ## Tests
-Every push runs, in GitHub Actions: all testbenches with fixed and new random data, the assembler checks, lint, project rules, formal proofs of four modules (`formal/`), the chip tests on the synthesized netlist, and a set of injected bugs that the tests must catch. Changes to the design also build the GDS, check speed, area and power against `ppa_budget.json`, run the Tiny Tapeout precheck, and repeat the chip tests on the final gate-level netlist.
+Every push runs, in GitHub Actions: all testbenches with fixed and new random data, the assembler checks, lint, project rules, formal proofs of five modules (`formal/`), the chip tests on the synthesized netlist, and a set of injected bugs that the tests must catch. Changes to the design also build the GDS, check speed, area and power against `ppa_budget.json`, run the Tiny Tapeout precheck, and repeat the chip tests on the final gate-level netlist.
 
 Locally: `python test/run.py verify` runs everything and writes `reports/verify.md`. `python test/run.py --help` lists the parts and the tools they need.
 
@@ -54,6 +59,8 @@ Circuit diagrams, drawn from the RTL by Yosys, netlistsvg and ELK: `python tools
 | `out half` | second half of a bit, from the LUT |
 | `pull [rev]` | next TX byte, waits while there is none |
 | `push [rev\|x]` | received byte (or X) to the RX FIFO, never waits |
+| `check 0\|1\|crc` | halts the engine unless the last bit is 0 / 1, or the CRC is 0 |
+| `check same, pin` | halts the engine unless the pin still has the level sampled last |
 | `init` | CRC start value, run counter and line state |
 | `jmp [x--\|y--\|bit\|stuff\|crc\|txempty,] a` | jump: X or Y not 0, last bit 1, stuff bit due, CRC not 0, TX FIFO empty |
 
@@ -62,6 +69,13 @@ Circuit diagrams, drawn from the RTL by Yosys, netlistsvg and ELK: `python tools
 **Side-set.** If enabled, each instruction also sets pin 1 (`side 0|1`) from its first tick on, even while it waits. Its delay is then at most 15. SPI and I2C use it for the clock line.
 
 `lut` sends the bit through the 8-entry truth table, `track` feeds it to the CRC and the run counter. `drop` keeps a bit out of the received byte, `skip` also out of the CRC.
+
+## Recorder
+Records inputs 0-3 of engine 0. An entry is `{levels[3:0], duration[11:0]}` in ticks, so only changes cost memory: 256 entries are about 35 UART bytes or 10 I2C bytes. Recording starts with the first change and ends when the memory is full or the lines are quiet for 4095 ticks. The clocks per tick may differ between recording and playing, so a slow recording can be played fast.
+
+To guess a protocol: record; load a program with `check` instructions into each engine; write the guess (divider, parity, polarity); write `0x0006` to `0x0F`; wait for the end; read the status of both engines. An engine that is still alive and received bytes is a candidate. Of several candidates, a matching parity says more than none. `programs/guess_uart*.asm` and `programs/sniff_*.asm` are examples, `test/rec_tb.sv` shows the host side.
+
+Third-party files and their license: `LICENSES/`.
 
 ## Pins
 | Pin | Function |
@@ -79,15 +93,22 @@ Mode 0, MSB first, SCK at most clk / 4. A transfer is an 8-bit address and then 
 |---|---|
 | `0x00` | write bytes into the TX FIFO (8 deep) |
 | `0x01` | read bytes from the RX FIFO (8 deep) |
-| `0x02` | read status `{TX overflow, TX full, TX empty, waiting at pull, run, RX overflow, RX empty, 0, TX level[3:0], RX level[3:0]}` |
+| `0x02` | read status `{TX overflow, TX full, TX empty, waiting at pull, run, RX overflow, RX empty, check failed, TX level[3:0], RX level[3:0]}` |
 | `0x05` | control: bit 0 run, bit 1 soft reset (pulse, also empties both FIFOs), bit 2 apply to both engines |
 | `0x06` | clocks per tick - 1 |
-| `0x07` | [4:0] input i from `uio[i]` instead of `ui_in[i]`, [5] inputs 0-2 from `uio[7:5]`, [15] side-set |
+| `0x07` | [4:0] input i from `uio[i]` instead of `ui_in[i]`, [5] inputs 0-2 from `uio[7:5]`, [6] inputs 0-3 from the recorder, [12:8] invert input i, [15] side-set |
 | `0x08` | ALU: [7:0] LUT, [10:8] stuffing limit, [11] count only 1s |
 | `0x09`, `0x0A` | ALU: CRC polynomial, CRC start value (both left-aligned) |
 | `0x0B` | ready pin: [0] room for 4 bytes to send, [1] 4 bytes received, [2] anything received |
 | `0x0C` | whole chip: `uio` drivers, [7:0] open drain, [15:8] push-pull |
 | `0x0D` | whole chip: engine that owns an output, [7:0] `uio`, [12:8] `uo_out` |
+| `0x0E` | recorder: clocks per tick - 1 |
+| `0x0F` | write recorder command: [1:0] 1 record, 2 play, 0 stop; [2] also reset and start the engines that listen |
+| `0x10` | read recorded entries one after another (stop first) |
+| `0x11` | write entries, to play something the chip did not record |
+| `0x12` | read recorder status `{recording, playing, waiting for a change, 0, entries[11:0]}` |
 | `0x20`-`0x3F` | program word 0-31 |
+
+An address is either written or read, never both: the port has no read/write bit.
 
 While the address comes in, MISO returns a summary, engine 1 in the upper and engine 0 in the lower half: `{overflow, TX full, waiting at pull, RX not empty}`.

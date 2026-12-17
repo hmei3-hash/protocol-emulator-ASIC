@@ -6,6 +6,9 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 - **License.** The competition wants an open-source design. Proposal: Apache-2.0, as in the Tiny Tapeout template.
 
 ## Made
+- **2026-12-17 Recorder memory: SRAM macro** `RM_IHPSG13_1P_256x16_c2_bm_bist`, set up as in the Tiny Tapeout example. Synthesis estimate of the whole chip: 159523 um2 with 256 entries in SRAM, 181371 um2 with 64 entries in latches. Risk: the example says its power scheme is not yet proven in silicon. The engines do not depend on the recorder.
+- **2026-12-17 Recording stores changes, not samples:** levels and a duration. Time resolution is one clock at any data rate.
+- **2026-12-17 `check`** halts an engine for good when a condition is not met. This is how a program says "not my protocol". It needs no host between bits.
 - **2026-12-17 Two engines** with separate programs, configuration and FIFOs, no shared state. Outputs have an owner, inputs can be read by both.
 - **2026-12-17 Host port** carries several units per transfer: about 32 clocks per byte instead of 100. FIFOs are 8 bytes deep. Two ready pins let the host use its own DMA; the chip has none.
 - **2026-12-17 Limits raised for the second engine:** 190000 um2, 10 mW, 8x2 tiles.

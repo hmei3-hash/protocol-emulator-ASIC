@@ -12,12 +12,12 @@ are one big mux and one big lookup table.
 import glob, json, os, re, shutil, subprocess, sys, tempfile
 
 TOP = 'tt_um_hmei3_protocol_engine'
-MODULES = [TOP, 'engine', 'protocol_alu', 'delay_counter', 'fifo', 'host_loader']
+MODULES = [TOP, 'engine', 'protocol_alu', 'delay_counter', 'fifo', 'host_loader', 'recorder']
 # Boxes of the whole-chip diagram: instance path -> (title, colour)
 PARTS = {'u_host': ('host_loader', '#5fb3ff')}
 for _e in (0, 1):
     _p = f'eng[{_e}].u_engine'
-    PARTS |= {'u_rec': ('recorder', '#9fd356')}
+    PARTS |= {'u_rec': ('recorder', '#9fd356'), 'u_rec.u_mem': ('SRAM 256 x 16', '#4fd6cf')}
     PARTS |= {_p: (f'engine {_e}', '#e6e3da'), _p + '.u_alu': ('protocol_alu', '#ff8a5c'), _p + '.u_dly': ('delay_counter', '#c59bff'),
               _p + '.u_txf': ('TX FIFO', '#7ddc8a'), _p + '.u_rxf': ('RX FIFO', '#f2d04b'),
               _p + '.u_ctrl': ('control', '#ff7fb8'), _p + '.u_imem': ('instructmem', '#4fd6cf')}

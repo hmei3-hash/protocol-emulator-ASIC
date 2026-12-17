@@ -4,7 +4,9 @@ Two small programmable engines work side by side. Each runs a 32-word program an
 
 Single bits pass through a configurable Protocol ALU: an 8-entry truth table (line codes such as NRZI and Manchester), a CRC of up to 16 bits with any polynomial (also parity), and a run-length counter that tells the program when a stuffed bit is due.
 
-A host loads the program and the ALU configuration over SPI and exchanges bytes through two 8-byte FIFOs per engine. The instruction set and the register map are in the repository README.
+A host loads the program and the ALU configuration over SPI and exchanges bytes through two 8-byte FIFOs per engine. A recorder stores up to four lines with clock accuracy in an SRAM and plays them back to the engines. The host can so try many protocols and settings on one recording: a program halts itself when the line breaks the rules of its protocol.
+
+The instruction set and the register map are in the repository README.
 
 ## How to test
 

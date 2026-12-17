@@ -224,7 +224,7 @@ def mutant(m):
         open(p, 'w').write(s.replace(old, new))
         if os.path.exists(os.path.join(tmp, 'formal', f'{f[:-3]}_f.sv')) and not prove(f[:-3], tmp)[0]: return True, 'proof'
         for tb in ALL:
-            if not simulate(tb, rtl(tmp), os.path.join(tmp, 'test'), limit=90)[0]: return True, tb   # a hang counts
+            if not simulate(tb, rtl(tmp), os.path.join(tmp, 'test'), limit=180)[0]: return True, tb   # a hang counts
     return False, 'no test and no proof noticed'
 
 def cmd_mutate(a):
