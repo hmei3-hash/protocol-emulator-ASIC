@@ -21,7 +21,7 @@ jobs:
           - { name: project rules, tools: '', run: rules }
           - { name: formal proofs, tools: yosys, pip: z3-solver, run: formal }
           - { name: synthesized netlist, tools: iverilog yosys, run: netlist }
-          - { name: injected bugs are caught, tools: iverilog, run: mutate }
+          - { name: injected bugs are caught, tools: iverilog yosys, pip: z3-solver, run: mutate }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
