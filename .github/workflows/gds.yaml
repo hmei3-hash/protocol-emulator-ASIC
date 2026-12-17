@@ -11,6 +11,7 @@ concurrency:
 jobs:
   gds:
     runs-on: ubuntu-26.04
+    timeout-minutes: 40            # about 15 are normal; more means the layout does not converge
     steps:
       - uses: actions/checkout@v7
       - name: Build GDS
