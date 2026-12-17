@@ -47,7 +47,7 @@ Assemble: `python asm.py programs/usb_tx.asm`
 Circuit diagrams, drawn from the RTL by Yosys, netlistsvg and ELK: `python tools/schematic.py`, or the `schematics` artifact of the latest `schematic` run in GitHub Actions.
 
 ## Instructions
-`[15:13] opcode | [12:8] delay | [7:5] sub | [4:0] data`. Each takes 1 + delay clocks. Undefined encodings do nothing. The exact encoding is at the top of `src/control.sv`.
+`[15:13] opcode | [12:8] delay | [7:5] sub | [4:0] data`. Each takes 1 + delay clocks. Undefined encodings do nothing. Full description with the encoding: `docs/isa.md`.
 
 | Instruction | Effect |
 |---|---|
