@@ -13,6 +13,13 @@
 // Any command write stops what runs and returns to entry 0. Record and host writes
 // start a new recording, play and read keep it.
 // Host access while stopped: rd_next steps to the next entry, host_we appends one.
+// rd_data is valid from the second clock after a command or a write.
+//
+// The SRAM output only drives a register (head): a long wire from the macro to the
+// logic broke its load limit on the 8x4 die. A read then takes two clocks, so the
+// memory reads two entries ahead: head holds entry pos and the SRAM output entry
+// pos + 1. A step moves the SRAM output into head and reads pos + 2, so play can
+// still take an entry in every clock (entries of 1 tick at 1 clock per tick).
 // ============================================================================
 module recorder (
     input  logic        clk,
@@ -37,7 +44,7 @@ module recorder (
     logic [AW:0]   pos, len, pos_next;    // one bit more than the address
     logic [11:0]   cnt;
     logic [3:0]    cur;
-    logic [15:0]   div_cnt, rdata;
+    logic [15:0]   div_cnt, dout, head;
     logic          mem_we, take, step;
     logic [15:0]   mem_wdata;
 
@@ -57,19 +64,31 @@ module recorder (
     assign step      = mem_we | take | (rd_next & ~rec & ~play & (pos != len));
     assign pos_next  = pos + {{AW{1'b0}}, step};
 
-    // The memory works only when it has to: to write, and to read after the position or
-    // the contents have changed.
-    logic stale;
-    always_ff @(posedge clk) stale <= rst | cmd_we | mem_we;
+    // The memory works only when it has to: to write, to read ahead after a step, and
+    // twice after the position or the contents have changed (stale1 reads pos,
+    // stale2 pos + 1 and fills head). A step cannot come during these two clocks:
+    // play waits 3 ticks first, the host needs many clocks per word.
+    logic       stale1, stale2;
+    logic [1:0] ahead;
+    always_ff @(posedge clk) begin
+        stale1 <= rst | cmd_we | mem_we;
+        stale2 <= stale1;
+    end
+    assign ahead = (mem_we | stale1) ? 2'd0 : stale2 ? 2'd1 : 2'd2;
 
     trace_mem u_mem (
         .clk   (clk),
-        .en    (~rst & (mem_we | step | stale)),
+        .en    (~rst & (mem_we | step | stale1 | stale2)),
         .we    (mem_we),
-        .addr  (mem_we ? pos[AW-1:0] : pos_next[AW-1:0]),
+        .addr  (pos[AW-1:0] + {{(AW-2){1'b0}}, ahead}),
         .wdata (mem_wdata),
-        .rdata (rdata)
+        .rdata (dout)
     );
+    always_ff @(posedge clk) if (step | stale2) head <= dout;
+`ifdef SIM
+    always_ff @(posedge clk)
+        if (~rst & ~mem_we & step & (stale1 | stale2)) $display("FAIL recorder: step during a refresh at %0t", $time);
+`endif
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -101,7 +120,7 @@ module recorder (
                 if (full | quiet) rec <= 1'b0;
             end
             if (take)
-                {cur, cnt} <= rdata;
+                {cur, cnt} <= head;
             else if (play & tick) begin
                 if (cnt[11:1] == '0) play <= 1'b0;
                 else                 cnt  <= cnt - 12'd1;
@@ -113,6 +132,6 @@ module recorder (
     assign f_pos = pos;
 `endif
     assign play_lines = cur;
-    assign rd_data    = (pos != len) ? rdata : 16'h0000;
+    assign rd_data    = (pos != len) ? head : 16'h0000;
     assign status     = {rec, play, armed, 1'b0, 12'(len)};
 endmodule

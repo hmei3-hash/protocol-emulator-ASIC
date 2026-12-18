@@ -26,7 +26,7 @@ module recorder_tb;
     logic [3:0] lv, nx;
 
     task compare_entries;
-        command(0); @(negedge clk);
+        command(0); @(negedge clk); @(negedge clk);              // rd_data is valid 2 clocks after a command
         if (status[11:0] !== e_lev.size()) fail("number of entries");
         for (int i = 0; i < e_lev.size(); i++) begin
             q = e_dur[i]; ent = {e_lev[i], q[11:0]};
