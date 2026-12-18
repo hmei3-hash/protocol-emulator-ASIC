@@ -2,7 +2,8 @@
 """Merge the current branch into main, but only with proof.
 
   land.py          push the branch, wait for every GitHub Actions run of this commit,
-                   then fast-forward main. Any failed, cancelled or missing run stops it.
+                   then fast-forward main. A layout run of an earlier commit of the
+                   branch counts when no design file has changed since. Any failed, cancelled or missing run stops it.
   land.py status   latest runs of all branches, with the failing lines of failed ones
 
 Needs git and an authenticated gh. Exit code 0 only if main now holds this commit.
@@ -51,6 +52,12 @@ def land():
     while time.time() < end:
         mine = {}
         for r in runs('-c', sha): mine.setdefault(r['name'], r)
+        for n in need - set(mine):                     # a green run of an earlier commit counts if no design file changed since
+            for r in runs('-b', branch, '-w', f'{n}.yaml'):
+                if r['conclusion'] == 'success' and r['headSha'] != sha and \
+                   subprocess.run(['git', 'merge-base', '--is-ancestor', r['headSha'], sha]).returncode == 0 and \
+                   not any(DESIGN.match(f) for f in sh('git', 'diff', '--name-only', r['headSha'], sha).splitlines()):
+                    mine[n] = r; print(f"{n}: using {r['headSha'][:7]}, no design file changed since", flush=True); break
         for r in mine.values():
             if r['status'] == 'completed' and r['conclusion'] != 'success': sys.exit(f"{r['name']}: {r['conclusion']} {r['url']}\n{failure(r)}")
         if need <= set(mine) and all(r['status'] == 'completed' for r in mine.values()):
