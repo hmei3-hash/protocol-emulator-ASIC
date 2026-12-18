@@ -1,6 +1,6 @@
 # Protocol Emulator ASIC: write-up
 
-*Draft, 2026-12-17. Entry to Jane Street's protocol emulator ASIC competition. IHP 130 nm, Tiny Tapeout, 8x2 tiles.*
+*Draft, 2026-12-17. Entry to Jane Street's protocol emulator ASIC competition. IHP 130 nm, Tiny Tapeout, 8x4 tiles.*
 
 ## In one paragraph
 The chip has two small engines that only know how to wait for a pin, read a bit, write a bit and count clocks, each instruction taking an exact number of clocks. A protocol is a program of at most 32 instructions, loaded over SPI by a host such as the RP2350 on the Tiny Tapeout board. A configurable **Protocol ALU** next to each engine does CRCs, parity, line codes and bit stuffing, so these need no new hardware either. A **recorder** stores a line with clock accuracy and plays it back to the engines, so the host can try many settings on one recording: a program that meets something its protocol forbids halts itself with the new `check` instruction. To show that the chip runs protocols it was not designed for, we froze the RTL and then added SPI modes 1 to 3, JTAG, SWD and PS/2 with programs only. All of them pass on the gate-level netlist of the final layout.
@@ -17,7 +17,7 @@ The chip has two small engines that only know how to wait for a pin, read a bit,
 
 Instruction set: `docs/isa.md`. Register map, pins and host steps: `README.md`. Every design decision with its measured reason: `DECISIONS.md`.
 
-**Final layout**: 167 487 µm² of cells, 37 % of 8x2 tiles, 62.5 MHz met in the slowest corner, 9.2 mW, 0 timing violations, Tiny Tapeout precheck passed, all chip tests pass on the gate-level netlist.
+**Final layout**: 166 177 µm² of cells, 16 % of 8x4 tiles, 62.5 MHz met in the slowest corner, 8.9 mW, 0 timing violations, Tiny Tapeout precheck passed, all chip tests pass on the gate-level netlist.
 
 ## Reprogrammability: what runs
 Every entry is tested at the chip pins, in RTL and on the gate-level netlist, against a model of the other side written from the protocol's specification.
