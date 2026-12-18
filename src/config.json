@@ -31,6 +31,8 @@
   "//": "Slow signal edges are repaired for the typical corner. This margin makes them good in the slow corner too.",
   "DESIGN_REPAIR_MAX_SLEW_PCT": 45,
   "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 35,
+  "//": "Repair again after global routing, with the routed wire lengths. Needed on the 8x4 die: routing made the wires from the SRAM outputs longer than placement estimated, past their load limit in the fast corner.",
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
 
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
