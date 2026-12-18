@@ -6,6 +6,7 @@ Newest first. Only the architect changes a decision. Measured numbers are from t
 (none)
 
 ## Made
+- **2026-12-17 Tiles 8x4**, because the competition page says: "Set the tile size in `info.yaml` to 8x4." Nothing else changes.
 - **2026-12-17 Hold uncertainty 0.05 ns** instead of the default 0.25 ns, which applies to setup and hold alike. Setup keeps 0.25 ns. Reason: the 0.25 ns is a jitter allowance; a hold check compares one clock edge with itself, the clock tree is analysed with its real skew after CTS, and the 5 % derate and the hold margins (0.1 / 0.05 ns) stay. GDS: hold buffers 1034 -> 79, cells 183033 -> 167487 um2 (-8.5 %), power 9.2 -> 9.2 mW, worst hold slack 0.099 ns, no violations, precheck and gate-level tests green. Risk: a hold failure cannot be fixed by a slower clock. File: `src/constraints.sdc`.
 - **2026-12-17 Spare area left unused.** The chip uses 37 % of 8x2 tiles. More engines or a second SRAM were considered and not done: one month left, and a smaller chip scores nothing.
 - **2026-12-17 License: Apache-2.0**, as in the Tiny Tapeout template (decided by Hongyi).
