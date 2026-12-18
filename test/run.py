@@ -19,7 +19,7 @@ import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys
 TEST = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TEST)
 TOP = 'tt_um_hmei3_protocol_engine'
-CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb', 'rec_tb', 'ext_tb']                     # use the chip pins only
+CHIP = ['top_tb', 'proto_tb', 'bus_tb', 'duo_tb', 'rec_tb', 'ext_tb', 'host_tb']                     # use the chip pins only
 LATCHES = 1088                # intended ones; any other is a coding mistake
 ALL = ['fifo_tb', 'engine_tb', 'recorder_tb'] + CHIP
 
@@ -117,6 +117,16 @@ def cmd_rules(a):
             w = asm.encode(line, {})
             if (w >> 13, w >> 5 & 7) != (int(op, 2), want): bad.append(form)
     rule('docs/isa.md gives the encoding that the assembler produces', bad or ([] if doc.count('` | 1') > 15 else ['table not found']))
+    if shutil.which('gcc'):                           # the bytes host_tb plays come from the C driver
+        with tempfile.TemporaryDirectory() as tmp:
+            words, _ = asm.assemble(open(os.path.join(ROOT, 'programs', 'uart_tx.asm')).read())
+            open(os.path.join(tmp, 'uart_tx.h'), 'w').write('#include <stdint.h>\nstatic const uint16_t uart_tx[38] = {' + ', '.join(map(str, words)) + '};\n')
+            exe = os.path.join(tmp, 'host_check')
+            r = subprocess.run(['gcc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-I', tmp, '-o', exe,
+                                os.path.join(ROOT, 'host', 'protoemu.c'), os.path.join(ROOT, 'host', 'test', 'host_check.c')], capture_output=True, text=True)
+            got = subprocess.run([exe], capture_output=True, text=True).stdout if r.returncode == 0 else r.stderr
+        rule('test/host_transfers.hex is what host/protoemu.c sends now (regenerate: see host_tb.sv)',
+             [] if got == open(os.path.join(TEST, 'host_transfers.hex')).read() else ['out of date'])
     rule('assembler and decoder agree on every opcode', [n for n in use if asm.encode(use[n], {}) >> 13 != ctl.get(n)] + sorted(set(ctl) - set(use)))
     return ok
 

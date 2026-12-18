@@ -14,6 +14,8 @@ Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protoco
 
 How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 
+Write-up: `docs/writeup.md`. License: Apache-2.0 (`LICENSE`).
+
 ## Files
 `src/`
 - `tt_um_hmei3_protocol_engine.sv`: Tiny Tapeout top level
@@ -24,7 +26,7 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `control.sv`: instruction decoder
 - `fifo.sv`, `delay_counter.sv`, `instructmem.sv`: FIFO, per-instruction delay, 32 x 16-bit program memory (latches, `clock_gate.sv`)
 
-`asm.py`: assembler. `programs/`: protocol programs (`.asm`) and their assembled images (`.mem`)
+`asm.py`: assembler (`-c` also writes a C array). `programs/`: protocol programs (`.asm`) and their assembled images (`.mem`). `host/`: C driver for the host, such as the RP2350
 
 `test/`
 - `fifo_tb.sv`: random push / pop compared with a queue
@@ -35,6 +37,7 @@ How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 - `rec_tb.sv`: chip-level test of "record once, guess many": UART, SPI and I2C recordings
 - `duo_tb.sv`: both engines at the same time, bursts and ready pins
 - `ext_tb.sv`: JTAG, SWD and PS/2, added after the RTL was frozen
+- `host_tb.sv`: the SPI bytes that the C driver produces, played into the chip
 - `bus_tb.sv`: chip-level test of SPI and I2C against bus targets, and of the clock divider
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 

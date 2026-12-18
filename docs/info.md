@@ -18,6 +18,10 @@ The program is lost at power-down. After reset, over SPI (mode 0, MSB first, SCK
 
 With `uart_tx.mem`, the bytes appear on `OUT0` as UART 8N1 at clk / 8 baud. With `uart_rx.mem`, connect the UART signal to `IN0`. With `spi_ctrl.mem`: MOSI `OUT0`, SCK `OUT1`, CS_n `OUT2`, MISO `IN0`. With the I2C programs: SDA `IO0`, SCL `IO1`, both with pull-ups.
 
+A C driver for the host is in `host/protoemu.c`: `pe_load()`, `pe_start()`, `pe_send()`, `pe_recv()`, `pe_status()`. It needs one SPI transfer function from the platform. `python asm.py -c programs/uart_tx.asm` writes the program as a C array.
+
 ## External hardware
 
-An SPI host, such as the RP2350 on the Tiny Tapeout demo board.
+- An SPI host, such as the RP2350 on the Tiny Tapeout demo board. It loads the program after every power-up and moves the data.
+- For I2C, SWD and PS/2: pull-up resistors on the bidirectional pins used (for example 4.7 kOhm to the I/O supply).
+- The device to talk to, connected to `OUT0`-`OUT4`, `IN0`-`IN4` or `IO0`-`IO7` as the program's comment says. Logic levels are those of the Tiny Tapeout board.

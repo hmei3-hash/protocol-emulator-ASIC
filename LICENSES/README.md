@@ -1,4 +1,6 @@
-`Apache-2.0.txt` covers only these files, which come from others and are unchanged:
+The project is under the Apache License 2.0 (`../LICENSE`).
+
+These files come from others, unchanged, under the same license (`Apache-2.0.txt`):
 
 | Files | Source |
 |---|---|

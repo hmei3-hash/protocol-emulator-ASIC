@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Assembler for the protocol engine.   python asm.py prog.asm [...]
 
-Writes prog.mem next to each source: 38 words for $readmemb.
+Writes prog.mem next to each source: 38 words for $readmemb. With -c also
+prog.h, a C array for host/protoemu.h.
   words 0..31   program       -> host addresses 0x20..0x3F
   words 32..34  ALU config    -> host addresses 0x08, 0x09, 0x0A
   words 35, 36  divider, pins -> host addresses 0x06, 0x07
@@ -117,9 +118,14 @@ def listing(words, src, name):
 
 if __name__ == '__main__':
     if len(sys.argv) < 2: sys.exit(__doc__)
-    for p in sys.argv[1:]:
+    as_c = '-c' in sys.argv                       # also write a C header for host/protoemu.h
+    for p in [a for a in sys.argv[1:] if a != '-c']:
         try: words, src = assemble(open(p).read())
         except ValueError as e: sys.exit(f'{p}: {e}')
-        q = re.sub(r'\.asm$', '', p) + '.mem'
-        open(q, 'w').write(listing(words, src, re.split(r'[\\/]', p)[-1]))
-        print(f'{q}: {sum(map(bool, src))} instructions')
+        base = re.sub(r'\.asm$', '', p)
+        open(base + '.mem', 'w').write(listing(words, src, re.split(r'[\\/]', p)[-1]))
+        print(f'{base}.mem: {sum(map(bool, src))} instructions')
+        if as_c:
+            name = re.sub(r'\W', '_', re.split(r'[\\/]', base)[-1])
+            body = ',\n'.join('    ' + ', '.join(f'0x{w:04X}' for w in words[i:i+8]) for i in range(0, len(words), 8))
+            open(base + '.h', 'w').write(f'// Made by asm.py from {re.split(r"[\\/]", p)[-1]}. Load with pe_load().\n#include <stdint.h>\nstatic const uint16_t {name}[{len(words)}] = {{\n{body}\n}};\n')
