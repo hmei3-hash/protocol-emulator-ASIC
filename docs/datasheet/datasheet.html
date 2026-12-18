@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PE-001 Programmable Protocol Engine - Datasheet</title>
+<!-- Source of docs/datasheet.pdf. Build: python tools/datasheet.py -->
+<style>
+@page {
+  size: A4; margin: 18mm 16mm 20mm 16mm;
+  @top-left  { content: "PE-001"; font: 8pt "DejaVu Sans"; color: #03234b; }
+  @top-right { content: "Programmable Protocol Engine"; font: 8pt "DejaVu Sans"; color: #03234b; }
+  @bottom-left  { content: "Rev 0.9 (draft) - December 2026"; font: 7.5pt "DejaVu Sans"; color: #555; }
+  @bottom-right { content: counter(page) "/" counter(pages); font: 7.5pt "DejaVu Sans"; color: #555; }
+}
+@page :first { @top-left { content: none; } @top-right { content: none; } }
+body { font: 9.2pt/1.38 "DejaVu Sans", sans-serif; color: #1a1a1a; }
+h1 { font-size: 21pt; color: #03234b; margin: 0 0 2mm 0; }
+h2 { font-size: 12.5pt; color: #fff; background: #03234b; padding: 1.2mm 2.5mm; margin: 7mm 0 2.5mm 0; break-after: avoid; }
+h3 { font-size: 10.2pt; color: #03234b; border-bottom: 0.6pt solid #3cb4e6; margin: 4.5mm 0 1.5mm 0; break-after: avoid; }
+p { margin: 1.2mm 0; }
+table { border-collapse: collapse; width: 100%; margin: 2mm 0 1mm 0; font-size: 8.4pt; break-inside: avoid; }
+th { background: #dbe9f4; color: #03234b; text-align: left; padding: 1mm 1.6mm; border: 0.5pt solid #9fb7cc; }
+td { padding: 0.9mm 1.6mm; border: 0.5pt solid #c3d2df; vertical-align: top; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+code { font: 8.2pt "DejaVu Sans Mono", monospace; }
+.cap { font-size: 8.2pt; color: #03234b; font-weight: bold; margin: 0.8mm 0 3mm 0; }
+.fig { text-align: center; break-inside: avoid; margin-top: 2mm; }
+.note { border-left: 2.2pt solid #3cb4e6; background: #f1f7fb; padding: 1.6mm 2.5mm; margin: 2mm 0; font-size: 8.6pt; }
+.cover { border-top: 5pt solid #03234b; padding-top: 4mm; }
+.sub { font-size: 11pt; color: #3a5a78; margin-bottom: 4mm; }
+.cols { columns: 2; column-gap: 7mm; }
+.cols ul { margin: 0; padding-left: 4mm; }
+.cols li { margin-bottom: 0.9mm; break-inside: avoid; }
+.feat { font-weight: bold; color: #03234b; }
+.src { font-size: 7.6pt; color: #555; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+<h1>PE-001</h1>
+<div class="sub">Programmable protocol engine with Protocol ALU and line recorder<br>IHP 130 nm (SG13CMOS5L), Tiny Tapeout, {{TILES}} tiles</div>
+</div>
+
+<div class="note"><b>Status of the data.</b> Nothing in this document is measured on silicon. Every value is marked with its source: <b>GDS</b> (sign-off of the final layout in the Tiny Tapeout flow, process corners of the IHP PDK), <b>Sim</b> (RTL and gate-level simulation), or <b>Design</b> (a property of the RTL). Electrical characteristics of the pins are those of the Tiny Tapeout I/O and are not repeated or invented here.</div>
+
+<h2>1 Features</h2>
+<div class="cols"><ul>
+<li><span class="feat">Two independent protocol engines</span>: 32 x 16-bit program each, cycle-exact; every instruction takes 1 + delay ticks</li>
+<li><span class="feat">Clock divider</span>: 1 to 65 536 clocks per tick, per engine</li>
+<li><span class="feat">Protocol ALU</span> per engine: 8-entry line-code table, CRC of 1 to 16 bits with any polynomial, run counter for bit stuffing</li>
+<li><span class="feat">check instruction</span>: an engine halts itself when the line breaks its protocol</li>
+<li><span class="feat">FIFOs</span>: 8 bytes transmit, 8 bytes receive per engine</li>
+<li><span class="feat">Line recorder</span>: 256 x 16-bit SRAM, records level changes of 4 lines with 1-clock resolution, plays them back to the engines</li>
+<li><span class="feat">Host port</span>: SPI target, mode 0, bursts of any length, about 32 clocks per byte</li>
+<li><span class="feat">Pins</span>: 5 inputs, 5 outputs, 8 bidirectional (open drain or push-pull), 2 ready pins for host DMA</li>
+<li><span class="feat">62.5 MHz</span> met in the slowest corner (1.08 V, 125 &deg;C) <span class="src">[GDS]</span></li>
+<li><span class="feat">Programs shown</span>: UART, SPI modes 0-3, I2C, JTAG, SWD, PS/2, Manchester, USB-style and CAN-style packets</li>
+<li><span class="feat">Toolchain</span>: assembler with C output, C host driver, 23 example programs</li>
+<li><span class="feat">Open source</span>: Apache-2.0</li>
+</ul></div>
+
+<h2>2 Description</h2>
+<p>PE-001 implements serial protocols in software. Each of its two engines executes a small program that waits for pins, samples and drives single bits, and counts clocks, with timing exact to one clock. A host, such as the RP2350 on the Tiny Tapeout demo board, loads the programs over SPI and exchanges data bytes through FIFOs. A protocol that the chip was not designed for needs a new program, not new hardware: SPI modes 1 to 3, JTAG, SWD and PS/2 were added after the RTL was frozen.</p>
+<p>A configurable Protocol ALU next to each engine applies line codes, CRCs, parity and bit stuffing to every bit, so these cost no instructions. The line recorder stores an unknown line once and replays it to the engines as often as the host likes. With <code>check</code> instructions, a program halts on the first bit that contradicts its protocol; trying many settings on one recording identifies, for example, the bit rate, format and polarity of a UART line (60 settings, 29 of 29 random recordings identified <span class="src">[Sim]</span>).</p>
+
+<h2>3 Block diagram</h2>
+<div class="fig">
+<svg width="176mm" viewBox="0 0 880 445" xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans" font-size="13">
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#03234b"/></marker></defs>
+  <style>.b{fill:#eef5fb;stroke:#03234b;stroke-width:1.4}.e{fill:#ffffff;stroke:#03234b;stroke-width:1.4}.k{fill:#dbe9f4;stroke:#03234b;stroke-width:1.4}.t{fill:#03234b;font-weight:bold}.s{fill:#3a5a78;font-size:11px}.l{stroke:#03234b;stroke-width:1.4;fill:none;marker-end:url(#a)}.d{stroke:#03234b;stroke-width:1.4;fill:none;marker-end:url(#a);marker-start:url(#a)}</style>
+  <!-- chip outline -->
+  <rect x="150" y="10" width="580" height="425" rx="6" fill="#f8fbfd" stroke="#03234b" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="160" y="30" class="s">PE-001</text>
+  <!-- host -->
+  <rect x="5" y="175" width="90" height="80" class="k"/><text x="50" y="205" text-anchor="middle" class="t">Host MCU</text><text x="50" y="225" text-anchor="middle" class="s">e.g. RP2350</text>
+  <path d="M95 200 H 178" class="l"/><path d="M178 230 H 95" class="l"/>
+  <text x="100" y="181" font-size="9" fill="#3a5a78">SCK MOSI</text><text x="100" y="193" font-size="9" fill="#3a5a78">CS_N</text><text x="99" y="246" font-size="9.5" fill="#3a5a78">MISO</text>
+  <!-- host port -->
+  <rect x="180" y="150" width="120" height="130" class="b"/><text x="240" y="180" text-anchor="middle" class="t">Host port</text>
+  <text x="240" y="200" text-anchor="middle" class="s">SPI target</text><text x="240" y="216" text-anchor="middle" class="s">registers</text><text x="240" y="232" text-anchor="middle" class="s">burst transfers</text>
+  <path d="M300 255 H 315 V 395 H 95" class="l"/><text x="20" y="399" class="s">READY0/1</text>
+  <!-- engines -->
+  <g>
+    <rect x="340" y="40" width="250" height="150" class="e"/><text x="465" y="60" text-anchor="middle" class="t">Engine 0</text>
+    <rect x="352" y="72" width="70" height="44" class="b"/><text x="387" y="92" text-anchor="middle" font-size="11">Program</text><text x="387" y="107" text-anchor="middle" class="s">32x16</text>
+    <rect x="430" y="72" width="70" height="44" class="b"/><text x="465" y="92" text-anchor="middle" font-size="11">Control</text><text x="465" y="107" text-anchor="middle" class="s">PC X Y</text>
+    <rect x="508" y="72" width="72" height="44" class="b"/><text x="544" y="92" text-anchor="middle" font-size="11">Protocol</text><text x="544" y="107" text-anchor="middle" font-size="11">ALU</text>
+    <rect x="352" y="128" width="110" height="48" class="b"/><text x="407" y="149" text-anchor="middle" font-size="11">TX / RX FIFO</text><text x="407" y="165" text-anchor="middle" class="s">8 + 8 bytes</text>
+    <rect x="470" y="128" width="110" height="48" class="b"/><text x="525" y="149" text-anchor="middle" font-size="11">OSR / ISR</text><text x="525" y="165" text-anchor="middle" class="s">divider, delay</text>
+  </g>
+  <g>
+    <rect x="340" y="240" width="250" height="150" class="e"/><text x="465" y="260" text-anchor="middle" class="t">Engine 1</text>
+    <rect x="352" y="272" width="70" height="44" class="b"/><text x="387" y="292" text-anchor="middle" font-size="11">Program</text><text x="387" y="307" text-anchor="middle" class="s">32x16</text>
+    <rect x="430" y="272" width="70" height="44" class="b"/><text x="465" y="292" text-anchor="middle" font-size="11">Control</text><text x="465" y="307" text-anchor="middle" class="s">PC X Y</text>
+    <rect x="508" y="272" width="72" height="44" class="b"/><text x="544" y="292" text-anchor="middle" font-size="11">Protocol</text><text x="544" y="307" text-anchor="middle" font-size="11">ALU</text>
+    <rect x="352" y="328" width="110" height="48" class="b"/><text x="407" y="349" text-anchor="middle" font-size="11">TX / RX FIFO</text><text x="407" y="365" text-anchor="middle" class="s">8 + 8 bytes</text>
+    <rect x="470" y="328" width="110" height="48" class="b"/><text x="525" y="349" text-anchor="middle" font-size="11">OSR / ISR</text><text x="525" y="365" text-anchor="middle" class="s">divider, delay</text>
+  </g>
+  <path d="M300 180 H 320 V 115 H 338" class="d"/><path d="M320 180 V 315 H 338" class="d"/>
+  <!-- recorder -->
+  <rect x="180" y="300" width="120" height="70" class="b"/><text x="240" y="325" text-anchor="middle" class="t">Recorder</text><text x="240" y="343" text-anchor="middle" class="s">SRAM 256x16</text><text x="240" y="358" text-anchor="middle" class="s">record / play</text>
+  <path d="M300 335 H 338" class="l"/>
+  <!-- pin mux -->
+  <rect x="610" y="40" width="100" height="350" class="b"/><text x="660" y="200" text-anchor="middle" class="t">Pin</text><text x="660" y="218" text-anchor="middle" class="t">routing</text>
+  <text x="660" y="240" text-anchor="middle" class="s">sync, owner,</text><text x="660" y="255" text-anchor="middle" class="s">open drain</text>
+  <path d="M590 115 H 608" class="d"/><path d="M590 315 H 608" class="d"/>
+  <path d="M640 390 V 405 H 240 V 372" class="l"/><text x="440" y="424" class="s" text-anchor="middle">inputs 0-3 of engine 0</text>
+  <!-- external pins -->
+  <path d="M710 90 H 770" class="l"/><text x="775" y="94">OUT0-4</text>
+  <path d="M770 150 H 712" class="l"/><text x="775" y="154">IN0-4</text>
+  <path d="M710 230 H 770" class="d"/><text x="775" y="234">IO0-7</text>
+  <text x="775" y="300" class="s">to the device</text><text x="775" y="315" class="s">under test</text>
+</svg>
+</div>
+<div class="cap">Figure 1. Block diagram</div>
+
+<h2>4 Pinout and pin description</h2>
+<p>PE-001 is a Tiny Tapeout project; the package and the pad ring are those of the Tiny Tapeout chip. The project pins are:</p>
+<table>
+<tr><th>Pin</th><th>Name</th><th>Dir</th><th>Function</th><th>After reset</th></tr>
+<tr><td><code>clk</code></td><td>CLK</td><td>in</td><td>System clock, 62.5 MHz maximum <span class="src">[GDS]</span></td><td>-</td></tr>
+<tr><td><code>rst_n</code></td><td>RST_N</td><td>in</td><td>Reset, active low, synchronized inside</td><td>-</td></tr>
+<tr><td><code>ui_in[4:0]</code></td><td>IN0-IN4</td><td>in</td><td>Engine inputs 0-4, two synchronizer flip-flops</td><td>-</td></tr>
+<tr><td><code>ui_in[5]</code></td><td>SCK</td><td>in</td><td>Host SPI clock</td><td>-</td></tr>
+<tr><td><code>ui_in[6]</code></td><td>MOSI</td><td>in</td><td>Host SPI data in</td><td>-</td></tr>
+<tr><td><code>ui_in[7]</code></td><td>CS_N</td><td>in</td><td>Host SPI chip select, active low</td><td>-</td></tr>
+<tr><td><code>uo_out[4:0]</code></td><td>OUT0-OUT4</td><td>out</td><td>Engine outputs 0-4 (owner set by register 0x0D)</td><td><code>00001</code></td></tr>
+<tr><td><code>uo_out[5]</code></td><td>READY0</td><td>out</td><td>Engine 0 wants a host transfer (condition set by 0x0B)</td><td>0</td></tr>
+<tr><td><code>uo_out[6]</code></td><td>READY1</td><td>out</td><td>Engine 1 wants a host transfer</td><td>0</td></tr>
+<tr><td><code>uo_out[7]</code></td><td>MISO</td><td>out</td><td>Host SPI data out</td><td>0</td></tr>
+<tr><td><code>uio[4:0]</code></td><td>IO0-IO4</td><td>in/out</td><td>Engine pins 0-4 as bidirectional pins</td><td>input</td></tr>
+<tr><td><code>uio[7:5]</code></td><td>IO5-IO7</td><td>in/out</td><td>Engine pins 0-2, second set (two buses on one chip)</td><td>input</td></tr>
+</table>
+<div class="cap">Table 1. Pin description</div>
+<div class="note">After a soft reset the output pins of an engine are <code>00001</code>. On an open-drain bus, pin 1 = 0 pulls the line low: turn the drivers off (register 0x0C) before stopping an engine that shares a bus <span class="src">[Sim]</span>.</div>
+
+<h2>5 Functional description</h2>
+<h3>5.1 Engine</h3>
+<p>An engine executes one instruction per tick. All effects of an instruction take place at the same clock edge; an instruction with a delay <i>d</i> occupies 1 + <i>d</i> ticks. <code>wait</code> and <code>pull</code> hold the engine until a pin has a level or the transmit FIFO has data; nothing else stalls it, so the timing of a program can be counted by hand. Inputs pass two flip-flops, so an engine sees a pin two clocks late. Optional side-set drives pin 1 from a bit of every instruction, for clock lines.</p>
+<table>
+<tr><th>State</th><th class="n">Bits</th><th>Use</th></tr>
+<tr><td>PC</td><td class="n">5</td><td>Instruction address, wraps from 31 to 0</td></tr>
+<tr><td>X, Y</td><td class="n">5 + 5</td><td>Loop counters; <code>jmp x--</code> tests then decrements</td></tr>
+<tr><td>OSR, ISR</td><td class="n">8 + 8</td><td>Output and input shift registers</td></tr>
+<tr><td>Delay counter</td><td class="n">5</td><td>Counts the delay of the present instruction</td></tr>
+<tr><td>Failed</td><td class="n">1</td><td>Set by a <code>check</code> that is not met; halts until soft reset</td></tr>
+</table>
+<div class="cap">Table 2. Engine state</div>
+
+<h3>5.2 Protocol ALU</h3>
+<p>Every single bit that an engine sends or receives passes through its Protocol ALU (Figure 2). It is configured by registers, not by instructions, and the program decides per instruction which parts a bit uses.</p>
+<div class="fig">
+<svg width="160mm" viewBox="0 0 800 255" xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans" font-size="13">
+  <defs><marker id="b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#03234b"/></marker></defs>
+  <style>.b{fill:#eef5fb;stroke:#03234b;stroke-width:1.4}.t{fill:#03234b;font-weight:bold}.s{fill:#3a5a78;font-size:11px}.l{stroke:#03234b;stroke-width:1.4;fill:none;marker-end:url(#b)}</style>
+  <text x="20" y="75">bit from OSR</text><text x="20" y="91" class="s">or from the pin</text>
+  <path d="M120 80 H 175" class="l"/>
+  <rect x="178" y="35" width="170" height="90" class="b"/><text x="263" y="60" text-anchor="middle" class="t">Line-code LUT</text>
+  <text x="263" y="80" text-anchor="middle" class="s">8 entries, index</text><text x="263" y="95" text-anchor="middle" class="s">{phase, last level, bit}</text><text x="263" y="110" text-anchor="middle" class="s">NRZI, Manchester, invert</text>
+  <path d="M348 80 H 640" class="l"/><text x="650" y="84">to pin 0 / ISR</text>
+  <path d="M150 80 V 190 H 395" class="l"/><path d="M370 190 V 240 H 675 V 232" class="l"/>
+  <rect x="398" y="150" width="160" height="80" class="b"/><text x="478" y="175" text-anchor="middle" class="t">CRC</text><text x="478" y="195" text-anchor="middle" class="s">1-16 bits, any polynomial</text><text x="478" y="210" text-anchor="middle" class="s">parity = 1-bit CRC</text>
+  <path d="M220 190 V 150 H 590 V 150" fill="none" stroke="none"/>
+  <path d="M150 190 V 235" fill="none" stroke="none"/>
+  <rect x="590" y="150" width="170" height="80" class="b"/><text x="675" y="175" text-anchor="middle" class="t">Run counter</text><text x="675" y="195" text-anchor="middle" class="s">limit 1-7, equal bits</text><text x="675" y="210" text-anchor="middle" class="s">or ones: stuffing due</text>
+  <text x="160" y="140" class="s">with the "track" flag of the instruction</text>
+  <text x="400" y="20" class="s">jmp stuff / jmp crc / out crc / check crc read the ALU state</text>
+</svg>
+</div>
+<div class="cap">Figure 2. Protocol ALU</div>
+
+<h3>5.3 FIFOs and host transfers</h3>
+<p>Each engine has an 8-byte transmit FIFO (host to engine, read by <code>pull</code>) and an 8-byte receive FIFO (engine to host, written by <code>push</code>). <code>push</code> never waits: a byte that finds the receive FIFO full is lost and a sticky flag is set. The ready pins tell the host when a burst of 4 bytes fits or is waiting, so a host can serve a full-speed line with DMA.</p>
+
+<h3>5.4 Line recorder</h3>
+<p>The recorder watches inputs 0-3 of engine 0. An entry is <code>{levels[3:0], duration[11:0]}</code>: the lines had these levels for that many ticks. Only changes use memory, so the time resolution is one clock at any data rate. Recording starts at the first change and ends when the 256 entries are full or the lines are quiet for 4095 ticks. Playback feeds the entries to any engine whose inputs are switched to the recorder, at a tick rate that may differ from the recording.</p>
+
+<h2>6 Memory architecture</h2>
+<table>
+<tr><th>Memory</th><th class="n">Size</th><th>Implementation</th><th>Access</th></tr>
+<tr><td>Program memory</td><td class="n">2 x 32 x 16 bit</td><td>Latches, one clock gate per word</td><td>Host writes 0x20-0x3F; engine reads one word per tick</td></tr>
+<tr><td>Configuration</td><td class="n">2 x 6 words + 3 words</td><td>Flip-flops</td><td>Host writes 0x05-0x0E</td></tr>
+<tr><td>FIFOs</td><td class="n">4 x 8 x 8 bit</td><td>Flip-flops, first word falls through</td><td>Host 0x00 / 0x01; engine <code>pull</code> / <code>push</code></td></tr>
+<tr><td>Recorder</td><td class="n">256 x 16 bit</td><td>IHP SRAM macro <code>RM_IHPSG13_1P_256x16_c2_bm_bist</code>, 236.8 x 118.78 &micro;m</td><td>Recorder; host 0x10 / 0x11</td></tr>
+</table>
+<div class="cap">Table 3. Memories</div>
+<p>Program and configuration are lost at power-down: the host loads them after every power-up.</p>
+
+<h2>7 SPI host interface</h2>
+<h3>7.1 Transfers</h3>
+<p>SPI mode 0, most significant bit first. A transfer starts when CS_N falls and is an 8-bit address followed by any number of data units. At a FIFO address a unit is a byte; at any other address it is a 16-bit word, and the address counts up after each word, so a whole program loads in one transfer. Address bit 6 selects engine 1. While the address is shifted in, MISO returns a summary of both engines (Table 5). An address is either written or read: a read is a transfer to a read-only address.</p>
+<div class="fig">
+<svg width="176mm" viewBox="0 0 880 210" xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans" font-size="12">
+  <style>.w{stroke:#03234b;stroke-width:1.6;fill:none}.g{stroke:#9fb7cc;stroke-width:0.8;stroke-dasharray:3 3}.lab{fill:#03234b;font-weight:bold}.s{fill:#3a5a78;font-size:10.5px}.bx{fill:#eef5fb;stroke:#03234b;stroke-width:1.2}</style>
+  <text x="10" y="40" class="lab">CS_N</text><text x="10" y="85" class="lab">SCK</text><text x="10" y="135" class="lab">MOSI</text><text x="10" y="185" class="lab">MISO</text>
+  <path d="M70 25 H 100 V 50 H 830 V 25 H 860" class="w"/>
+  <path d="M70 95 H 130 V 70 H 150 V 95 H 170 V 70 H 190 V 95 H 280 V 70 H 300 V 95 H 320 V 70 H 340 V 95 H 360 V 70 H 380 V 95 H 470 V 70 H 490 V 95 H 510 V 70 H 530 V 95 H 620 V 70 H 640 V 95 H 660 V 70 H 680 V 95 H 860" class="w"/>
+  <text x="210" y="87" class="s">...</text><text x="400" y="87" class="s">...</text><text x="550" y="87" class="s">...</text><text x="700" y="87" class="s">...</text>
+  <path d="M110 120 H 250 L 258 135 L 250 150 H 110 L 102 135 Z" class="bx"/><text x="180" y="139" text-anchor="middle">address A7..A0</text>
+  <path d="M258 135 L 266 120 H 440 L 448 135 L 440 150 H 266 Z" class="bx"/><text x="353" y="139" text-anchor="middle">word D15..D0 to A</text>
+  <path d="M448 135 L 456 120 H 600 L 608 135 L 600 150 H 456 Z" class="bx"/><text x="530" y="139" text-anchor="middle">word to A+1</text>
+  <path d="M608 135 L 616 120 H 760 L 768 135 L 760 150 H 616 Z" class="bx"/><text x="690" y="139" text-anchor="middle">...</text>
+  <path d="M110 170 H 250 L 258 185 L 250 200 H 110 L 102 185 Z" class="bx"/><text x="180" y="189" text-anchor="middle">summary (Table 5)</text>
+  <path d="M258 185 L 266 170 H 600 L 608 185 L 600 200 H 266 Z" class="bx"/><text x="433" y="189" text-anchor="middle">data of a read address, else 0</text>
+  <path d="M140 60 V 205" class="g"/><text x="143" y="66" class="s">sampled at SCK rise</text>
+</svg>
+</div>
+<div class="cap">Figure 3. Host SPI transfer (mode 0). FIFO addresses carry bytes instead of words.</div>
+
+<h3>7.2 Timing</h3>
+<p>SCK, MOSI and CS_N are sampled with the system clock through synchronizers, so the timing is set in clocks of <i>t</i><sub>CLK</sub>.</p>
+<table>
+<tr><th>Parameter</th><th>Condition</th><th class="n">Value</th><th>Source</th></tr>
+<tr><td>SCK frequency</td><td></td><td class="n">at most <i>f</i><sub>CLK</sub> / 4</td><td>Design</td></tr>
+<tr><td>SCK high and low time</td><td></td><td class="n">at least 2 <i>t</i><sub>CLK</sub></td><td>Design</td></tr>
+<tr><td>Tested SCK half period</td><td><i>t</i><sub>CLK</sub> = 16 ns</td><td class="n">33 ns</td><td>Sim, gate level</td></tr>
+<tr><td>MISO change after SCK rise</td><td></td><td class="n">2 to 3 <i>t</i><sub>CLK</sub></td><td>Design</td></tr>
+<tr><td>Host samples MISO</td><td></td><td class="n">at the next SCK rise</td><td>Design</td></tr>
+<tr><td>Throughput, burst</td><td>SCK = <i>f</i><sub>CLK</sub> / 4</td><td class="n">about 32 <i>t</i><sub>CLK</sub> per byte</td><td>Design</td></tr>
+</table>
+<div class="cap">Table 4. Host SPI timing</div>
+
+<h3>7.3 Register map</h3>
+<table>
+<tr><th>Addr</th><th>R/W</th><th>Name</th><th>Content</th></tr>
+<tr><td><code>0x00</code></td><td>W</td><td>TXDATA</td><td>Bytes into the transmit FIFO</td></tr>
+<tr><td><code>0x01</code></td><td>R</td><td>RXDATA</td><td>Bytes from the receive FIFO</td></tr>
+<tr><td><code>0x02</code></td><td>R</td><td>STATUS</td><td><code>{TX overflow, TX full, TX empty, waiting at pull, run, RX overflow, RX empty, check failed, TX level[3:0], RX level[3:0]}</code></td></tr>
+<tr><td><code>0x05</code></td><td>W</td><td>CTRL</td><td>[0] run, [1] soft reset (pulse, empties FIFOs), [2] apply to both engines</td></tr>
+<tr><td><code>0x06</code></td><td>W</td><td>DIV</td><td>Clocks per tick - 1</td></tr>
+<tr><td><code>0x07</code></td><td>W</td><td>PINS</td><td>[4:0] input i from IO i, [5] inputs 0-2 from IO5-7, [6] inputs 0-3 from the recorder, [12:8] invert input i, [15] side-set</td></tr>
+<tr><td><code>0x08</code></td><td>W</td><td>ALU</td><td>[7:0] LUT, [10:8] stuffing limit, [11] count only ones</td></tr>
+<tr><td><code>0x09</code></td><td>W</td><td>POLY</td><td>CRC polynomial, left-aligned</td></tr>
+<tr><td><code>0x0A</code></td><td>W</td><td>INIT</td><td>CRC start value, left-aligned</td></tr>
+<tr><td><code>0x0B</code></td><td>W</td><td>READY</td><td>[0] room for 4 bytes, [1] 4 bytes received, [2] anything received</td></tr>
+<tr><td><code>0x0C</code></td><td>W</td><td>DRIVERS</td><td>Chip: IO drivers, [7:0] open drain, [15:8] push-pull</td></tr>
+<tr><td><code>0x0D</code></td><td>W</td><td>OWNER</td><td>Chip: engine that drives each output, [7:0] IO, [12:8] OUT</td></tr>
+<tr><td><code>0x0E</code></td><td>W</td><td>RDIV</td><td>Recorder: clocks per tick - 1</td></tr>
+<tr><td><code>0x0F</code></td><td>W</td><td>RCMD</td><td>[1:0] 1 record, 2 play, 0 stop; [2] also reset and start the listening engines</td></tr>
+<tr><td><code>0x10</code></td><td>R</td><td>RDATA</td><td>Recorded entries, one after another</td></tr>
+<tr><td><code>0x11</code></td><td>W</td><td>WDATA</td><td>Append entries to play</td></tr>
+<tr><td><code>0x12</code></td><td>R</td><td>RSTAT</td><td><code>{recording, playing, waiting for a change, 0, entries[11:0]}</code></td></tr>
+<tr><td><code>0x20-0x3F</code></td><td>W</td><td>PROG</td><td>Program words 0-31</td></tr>
+</table>
+<div class="cap">Table 5. Register map, per engine (add 0x40 for engine 1) unless marked "Chip". Summary on MISO during the address: engine 1 in bits 7-4, engine 0 in bits 3-0, each <code>{overflow, TX full, waiting at pull, RX not empty}</code>.</div>
+
+<h2>8 Instruction set</h2>
+<p>Format: <code>[15:13] opcode | [12:8] delay | [7:5] sub | [4:0] data</code>. With side-set, bit 12 is the level of pin 1 and the delay has 4 bits. Encodings not listed do nothing. Full description: <code>docs/isa.md</code>; a project rule checks that it matches the assembler.</p>
+<table>
+<tr><th>Opcode</th><th>Instruction</th><th>Function</th></tr>
+<tr><td><code>000</code></td><td>nop</td><td>Wait the delay only</td></tr>
+<tr><td><code>001</code></td><td>set pins|x|y, v</td><td>Load a 5-bit value</td></tr>
+<tr><td><code>010</code></td><td>wait l, p</td><td>Wait until input p has level l</td></tr>
+<tr><td><code>011</code></td><td>in p [lut, track, inv, drop, skip]</td><td>Sample one bit, through the ALU into the ISR</td></tr>
+<tr><td><code>100</code></td><td>out pins|x|y, n / out bit|crc|~crc|stuff|half</td><td>Shift bits out of the OSR, or one bit through the ALU</td></tr>
+<tr><td><code>101</code></td><td>pull [rev] / push [rev|x] / init</td><td>FIFO transfer; reset the ALU state</td></tr>
+<tr><td><code>110</code></td><td>check 0|1|crc / check same, p</td><td>Halt the engine unless the condition holds</td></tr>
+<tr><td><code>111</code></td><td>jmp [x--|y--|bit|stuff|crc|txempty,] a</td><td>Jump, conditionally</td></tr>
+</table>
+<div class="cap">Table 6. Instruction summary</div>
+
+<h2>9 Performance, area and power</h2>
+<table>
+<tr><th>Parameter</th><th>Condition</th><th class="n">Value</th><th>Source</th></tr>
+<tr><td>Clock frequency</td><td>slowest corner, 1.08 V, 125 &deg;C</td><td class="n">62.5 MHz met</td><td>GDS</td></tr>
+<tr><td>Fastest line bit</td><td>one instruction per bit</td><td class="n">1 <i>t</i><sub>CLK</sub></td><td>Design</td></tr>
+<tr><td>Tested protocol rates</td><td>full duplex UART 16 clocks/bit; SPI 6.25 Mbit/s; UART 115 200 baud from 50 MHz</td><td class="n">pass</td><td>Sim, gate level</td></tr>
+<tr><td>Cell area</td><td>as reported by the flow</td><td class="n">{{AREA}} &micro;m&sup2;</td><td>GDS</td></tr>
+<tr><td>Die</td><td>{{TILES}} tiles</td><td class="n">{{DIE}} &micro;m</td><td>GDS</td></tr>
+<tr><td>Utilization</td><td></td><td class="n">{{UTIL}} %</td><td>GDS</td></tr>
+<tr><td>Flip-flops / latches</td><td></td><td class="n">{{FF}} / 1088</td><td>GDS / Design</td></tr>
+<tr><td>Power</td><td>as reported by the flow, default switching activity</td><td class="n">{{POWER}} mW</td><td>GDS (estimate)</td></tr>
+<tr><td>Timing violations</td><td>all corners</td><td class="n">0</td><td>GDS</td></tr>
+</table>
+<div class="cap">Table 7. Performance, area and power. Power is the sign-off estimate, not a measurement.</div>
+
+<h2>10 Electrical characteristics</h2>
+<p>Supply voltages, I/O levels, drive strengths and absolute maximum ratings are those of the Tiny Tapeout IHP chip and its demo board; PE-001 adds no pads of its own and was not characterized separately. The process corners used for sign-off are 1.08 V / 125 &deg;C (slow), 1.20 V / 25 &deg;C (typical) and 1.32 V / -40 &deg;C (fast) <span class="src">[IHP PDK]</span>.</p>
+
+<h2>11 Verification</h2>
+<table>
+<tr><th>Method</th><th>Extent</th></tr>
+<tr><td>Reference model</td><td>Random programs, compared clock by clock with a model written from the instruction set; new seeds every night</td></tr>
+<tr><td>Protocol models</td><td>UART, SPI (all modes), I2C, JTAG TAP, ARM SWD port, PS/2 keyboard and host, written from their specifications</td></tr>
+<tr><td>Netlists</td><td>7 chip tests on the synthesis netlist (two Yosys versions) and on the gate-level netlist of the final layout</td></tr>
+<tr><td>Formal proofs</td><td>5 modules: FIFO, delay counter, host port, Protocol ALU, recorder</td></tr>
+<tr><td>Injected bugs</td><td>45 of 45 caught</td></tr>
+<tr><td>Host driver</td><td>SPI bytes produced by the C driver played unchanged into the RTL</td></tr>
+</table>
+<div class="cap">Table 8. Verification. Details: <code>docs/writeup.md</code>.</div>
+
+<h2>12 Revision history</h2>
+<table>
+<tr><th>Date</th><th>Revision</th><th>Changes</th></tr>
+<tr><td>17-Dec-2026</td><td>0.9</td><td>First draft, values from simulation and the final layout; no silicon.</td></tr>
+</table>
+
+<p class="src" style="margin-top:6mm">PE-001 is an entry to Jane Street's protocol emulator ASIC competition. Source, RTL and tests: github.com/hmei3-hash/protocol-emulator-ASIC. Licensed under Apache-2.0.</p>
+</body>
+</html>

@@ -6,7 +6,7 @@ Single bits pass through a configurable Protocol ALU: an 8-entry truth table (li
 
 A host loads the program and the ALU configuration over SPI and exchanges bytes through two 8-byte FIFOs per engine. A recorder stores up to four lines with clock accuracy in an SRAM and plays them back to the engines. The host can so try many protocols and settings on one recording: a program halts itself when the line breaks the rules of its protocol.
 
-The instruction set and the register map are in the repository README.
+The instruction set and the register map are in the repository README and in `docs/datasheet.pdf`.
 
 ## How to test
 
