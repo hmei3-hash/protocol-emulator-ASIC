@@ -31,9 +31,6 @@
   "//": "Slow signal edges are repaired for the typical corner. This margin makes them good in the slow corner too.",
   "DESIGN_REPAIR_MAX_SLEW_PCT": 45,
   "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 35,
-  "//": "Same for load capacitance: at 8x4 a wire from the SRAM output was 1 fF over its limit in the slow corner.",
-  "DESIGN_REPAIR_MAX_CAP_PCT": 30,
-  "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 30,
 
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
