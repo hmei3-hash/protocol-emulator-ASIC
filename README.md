@@ -14,7 +14,7 @@ Small, cycle-exact I/O engines (PIO-style) run tiny programs to bit-bang protoco
 
 How AI agents work here: `AGENTS.md`. Design decisions: `DECISIONS.md`.
 
-Datasheet: `docs/datasheet.pdf` (source `docs/datasheet/datasheet.html`, build `python tools/datasheet.py`). Write-up: `docs/writeup.md`. License: Apache-2.0 (`LICENSE`).
+Taking over the work: `HANDOFF.md`. Datasheet: `docs/datasheet.pdf` (source `docs/datasheet/datasheet.html`, build `python tools/datasheet.py`). Write-up: `docs/writeup.md`. License: Apache-2.0 (`LICENSE`).
 
 ## Files
 `src/`
