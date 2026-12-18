@@ -51,11 +51,11 @@
 
   "//": "Macro views straight from the PDK (sg13cmos5l_sram is a link to sg13g2_sram).",
   "//": "The instance sits at the bottom left, flipped (FS) so that its pins (on its bottom edge) face up",
-  "//": "towards the logic. x = 3.36 puts the macro's power columns right under the PDN stripes (defined by FP_PDN_* below).",
+  "//": "towards the logic. x = 3.36 + 16 x 44.96 puts the macro's power columns right under the PDN stripes (pitch 44.96, defined by FP_PDN_* below). With 8x4 tiles the macro sits in the middle, so that no wire from its outputs grows too long.",
   "MACROS": {
     "RM_IHPSG13_1P_256x16_c2_bm_bist": {
       "instances": {
-        "u_rec.u_mem.sram": { "location": [3.36, 3.78], "orientation": "FS" }
+        "u_rec.u_mem.sram": { "location": [722.72, 294.84], "orientation": "FS" }
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x16_c2_bm_bist.gds"],
       "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_256x16_c2_bm_bist.lef"],
