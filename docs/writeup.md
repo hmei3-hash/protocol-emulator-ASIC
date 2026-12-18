@@ -17,7 +17,7 @@ The chip has two small engines that only know how to wait for a pin, read a bit,
 
 Instruction set: `docs/isa.md`. Register map, pins and host steps: `README.md`. Every design decision with its measured reason: `DECISIONS.md`.
 
-**Final layout** (GitHub Actions run 50144960419): 183 033 µm² of cells, 40 % of 8x2 tiles, 62.5 MHz met in the slowest corner, 9.2 mW, 0 timing violations, Tiny Tapeout precheck passed, all chip tests pass on the gate-level netlist.
+**Final layout**: 167 487 µm² of cells, 37 % of 8x2 tiles, 62.5 MHz met in the slowest corner, 9.2 mW, 0 timing violations, Tiny Tapeout precheck passed, all chip tests pass on the gate-level netlist.
 
 ## Reprogrammability: what runs
 Every entry is tested at the chip pins, in RTL and on the gate-level netlist, against a model of the other side written from the protocol's specification.
@@ -75,6 +75,8 @@ The aim was that no claim in this document rests on one kind of test only.
 | Reading the recorder status at its command address stopped the recorder | chip test | the host port has no read/write bit, so addresses are read-only or write-only |
 | The ISA document said side-set acts one tick early | the PS/2 timing monitor | document corrected; the timing is now stated in `docs/isa.md` |
 | A soft reset pulls an open-drain clock low, and another engine on the bus halts | PS/2 test with two engines | host procedure in `README.md`: turn drivers off first |
+
+One setting we changed on purpose: the flow's default clock uncertainty of 0.25 ns applied to hold as well as setup, which put a hold buffer on almost every flip-flop (1034). With 0.05 ns for hold, and the derate and hold margins kept, 79 remain and the cell area drops by 8.5 % (reason in `DECISIONS.md`).
 
 Tool problems we met, each recorded: Verilator 5.020 misses some updates in testbenches (used for lint only); latch timing needed a zero resizer margin; LibreLane 3.1.0rc1 reports a false short over the SRAM macro, which we checked against the macro's own layout before switching that one report off. LVS and the precheck still check the real layout.
 
