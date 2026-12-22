@@ -18,3 +18,8 @@ test/results.xml
 test/gate_level_netlist.v
 schematics/
 reports/
+
+# UVM and closure experiment
+uvm/build/
+uvm/lib/
+closure/sram/
