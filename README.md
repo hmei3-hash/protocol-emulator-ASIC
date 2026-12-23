@@ -41,6 +41,10 @@ Taking over the work: `HANDOFF.md`. Datasheet: `docs/datasheet.pdf` (source `doc
 - `bus_tb.sv`: chip-level test of SPI and I2C against bus targets, and of the clock divider
 - `run.py`: runs everything with open-source tools. `runlab.do`: the same testbenches in ModelSim
 
+`uvm/`: UVM environments for `fifo.sv` and the SPI target `host_loader.sv`, for example `python uvm/run_uvm.py fifo score` (needs `uvm/tools/get_verilator.sh`)
+
+`closure/`: experiment on the SRAM load and slew faults with OpenROAD and IHP SG13G2, up to global routing. Not part of the tape-out flow
+
 ## Tests
 Every push runs, in GitHub Actions: all testbenches with fixed and new random data, the assembler checks, lint, project rules, formal proofs of five modules (`formal/`), the chip tests on the synthesized netlist, and a set of injected bugs that the tests must catch. Changes to the design also build the GDS, check speed, area and power against `ppa_budget.json`, run the Tiny Tapeout precheck, and repeat the chip tests on the final gate-level netlist.
 
